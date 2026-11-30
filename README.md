@@ -25,6 +25,8 @@ The client core is TypeScript, built to `dist/` with declarations. `"./client"` 
 import { openStore, makeOutbox, makeReportSender, queueReport, draftKey, saveDraft, startTake, recoverTakes } from "@supersuit/suggest-a-change/client";
 ```
 
+**Takes.** `startTake(store, key, questionId)` records a voice note, writing each second to the phone's database as it is made; `recoverTakes(store)` makes whole any take a closed tab left. `startScreenTake(store, key, { mic })` records a screen (the browser's own picker) with the microphone when asked, and `canRecordScreen()` says whether this browser can (never on a phone or tablet). Both run on one chunk loop, `recordStream(store, key, { recorder, questionId, fallbackType, release, keep })`, so they share one record format and recoverTakes reads both: a screen take keeps its seconds only in the database (`keep: 'database'`), since a long one is hundreds of MB.
+
 A draft is keyed `sac:<app>:<account>`, so switching people never shows another person's draft, and it carries the report id made when it started. A report goes into the outbox as one `report` write and one `reportPart` per attachment, and the draft is cleared only when the last of them has landed. `StoreAdapter` is the interface an app implements for the receiving side.
 
 ### The screens (React 19, optional peer)

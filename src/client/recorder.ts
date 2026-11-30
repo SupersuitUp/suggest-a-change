@@ -24,40 +24,76 @@ interface Meta { questionId: string; mime: string; startedAt: number; beatAt?: n
 export const LIVE_TAKE_MS = 5000
 export interface Recorded { key: string; blob: Blob; ms: number }
 
-export async function startTake(store: Store, key: string, questionId: string) {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
-  const mime = pickMime()
-  const rec = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 64_000 } : undefined)
-  const type = rec.mimeType || mime || 'audio/webm'
+/** A take running on a recorder: one stop (however many callers) and one cancel. */
+export interface StreamTake { started: number; stop(): Promise<Recorded>; cancel(): Promise<void> }
+export interface RecordStreamOptions {
+  /** Made by the caller over whatever it captures (a microphone, a screen and a microphone). Not started yet. */
+  recorder: MediaRecorder
+  /** Who owns the take, for recoverTakes' `claim`. */
+  questionId: string
+  /** The type when the recorder does not say one. */
+  fallbackType: string
+  /** Gives the capture back (stops the tracks); called once, on stop, cancel or a failed start. */
+  release(): void
+  /** 'memory' holds every second as well as writing it (a voice take: small). 'database' holds only a second whose
+   *  write failed and puts the take together from the database's own copies at the end (a screen take: a 20-minute
+   *  one is hundreds of MB, too much for a tab). Default 'memory'. */
+  keep?: 'memory' | 'database'
+}
+
+/**
+ * THE CHUNK LOOP every take runs on (the voice take here, the screen take in screen-take.ts): the `rec:<key>` record
+ * in kv, each second written to `blobs` as `<key>#00000...` as it arrives, a heartbeat on that record each second
+ * (LIVE_TAKE_MS), and at the stop the whole take as `<key>` with the seconds and the record removed. recoverTakes reads
+ * this format, so a take of either kind that a closed tab left is made whole the same way. Anything that fails before
+ * the take is running releases the capture and leaves no record. A second whose write succeeded but that the database
+ * no longer returns fails the stop and leaves the take for recovery rather than saving it with a hole.
+ */
+export async function recordStream(store: Store, key: string, o: RecordStreamOptions): Promise<StreamTake> {
+  const rec = o.recorder
+  const type = rec.mimeType || o.fallbackType
   const started = Date.now()
-  const chunks: Blob[] = []
+  const meta: Meta = { questionId: o.questionId, mime: type, startedAt: started, beatAt: started }
+  let released = false
+  const release = () => { if (!released) { released = true; o.release() } }
+  try { await store.put('kv', `rec:${key}`, meta) } catch (e) { release(); throw e }
+  const chunkKey = (i: number) => `${key}#${String(i).padStart(5, '0')}`
+  const inMemory = (o.keep ?? 'memory') === 'memory'
+  let count = 0
   const writes: Promise<void>[] = []
-  const meta: Meta = { questionId, mime: type, startedAt: started, beatAt: started }
-  await store.put('kv', `rec:${key}`, meta)
-  rec.ondataavailable = (e) => {
+  const held: Promise<Blob | null>[] = []
+  rec.ondataavailable = (e: BlobEvent) => {
     if (!e.data?.size) return
-    const seq = chunks.length
-    chunks.push(e.data)
-    writes.push(store.put('blobs', `${key}#${String(seq).padStart(5, '0')}`, e.data).catch(() => {}))
+    const data: Blob = e.data
+    held.push(store.put('blobs', chunkKey(count++), data).then(() => (inMemory ? data : null), () => data))
     // The heartbeat another tab's recovery reads (LIVE_TAKE_MS).
     writes.push(store.put('kv', `rec:${key}`, { ...meta, beatAt: Date.now() }).catch(() => {}))
   }
-  rec.start(1000)
-  const meter = makeMeter(stream)
-  const release = () => { meter?.close(); stream.getTracks().forEach((t) => t.stop()) }
+  try { rec.start(1000) } catch (e) { release(); await store.del('kv', `rec:${key}`).catch(() => {}); throw e }
+  const assemble = async () => {
+    const parts: Blob[] = []
+    const kept = await Promise.all(held)
+    for (let i = 0; i < kept.length; i++) {
+      const part = kept[i] ?? ((await store.get('blobs', chunkKey(i))) as Blob | undefined)
+      if (!part) throw new Error(`second ${i + 1} of the take is missing from the browser's database`)
+      parts.push(part)
+    }
+    return new Blob(parts, { type })
+  }
+  const drop = async () => { await Promise.all([...writes, ...held]); for (let i = 0; i < count; i++) await store.del('blobs', chunkKey(i)); await store.del('kv', `rec:${key}`) }
+  let stopping: Promise<Recorded> | null = null
   return {
     started,
-    /** The input's loudness now, 0 to 1 (RMS of the waveform), or null where the browser cannot measure it. */
-    level: (): number | null => meter?.level() ?? null,
-    stop: () => new Promise<Recorded>((resolve) => {
+    stop: () => stopping ??= new Promise<Recorded>((resolve, reject) => {
       rec.onstop = async () => {
         release()
-        await Promise.all(writes)
-        const blob = new Blob(chunks, { type })
-        await store.put('blobs', key, blob)
-        for (let i = 0; i < chunks.length; i++) await store.del('blobs', `${key}#${String(i).padStart(5, '0')}`)
-        await store.del('kv', `rec:${key}`)
-        resolve({ key, blob, ms: Date.now() - started })
+        try {
+          await Promise.all(writes)
+          const blob = await assemble()
+          await store.put('blobs', key, blob)
+          await drop()
+          resolve({ key, blob, ms: Date.now() - started })
+        } catch (e) { reject(e) }
       }
       try { rec.stop() } catch { rec.onstop?.(new Event('stop')) }
     }),
@@ -66,10 +102,22 @@ export async function startTake(store: Store, key: string, questionId: string) {
       rec.onstop = null
       try { rec.stop() } catch { /* already stopped */ }
       release()
-      await Promise.all(writes)
-      for (let i = 0; i < chunks.length; i++) await store.del('blobs', `${key}#${String(i).padStart(5, '0')}`)
-      await store.del('kv', `rec:${key}`)
+      await drop()
     },
+  }
+}
+
+export async function startTake(store: Store, key: string, questionId: string) {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
+  const mime = pickMime()
+  const rec = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 64_000 } : undefined)
+  const meter = makeMeter(stream)
+  const release = () => { meter?.close(); stream.getTracks().forEach((t) => t.stop()) }
+  const take = await recordStream(store, key, { recorder: rec, questionId, fallbackType: mime || 'audio/webm', release })
+  return {
+    ...take,
+    /** The input's loudness now, 0 to 1 (RMS of the waveform), or null where the browser cannot measure it. */
+    level: (): number | null => meter?.level() ?? null,
   }
 }
 
