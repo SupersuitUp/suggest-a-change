@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **The relay takes a second sighting** (#8). `POST <mount>/comment` `{ repo, number, words, redacted? }` lets any signed-in identity add their words, as the App and under the name `identity()` gives, to an OPEN issue someone else filed in a repo it may file on, and answers `{ number, url }` (the comment's link). It runs the same privacy catch (credential 422, held 409), counts against the same daily allowance as a filing (the same sighting twice in a day holds it once), and refuses a missing issue with 404 "issue #<n> is not on <repo>" and a closed issue or a pull request with 410, which a client reads as "file it as a new report". The comment ends `## Filed by` / `<name> (<role>), through Suggest a change.` (`sightingLine`), a line with no report id that `endsWithFiledBy` never accepts. The contract exports `COMMENT` and `validComment`, `relayFiler` gains `comment(input)`, and `capabilities` lists `comment`. Supersuit's client already queues sightings until a relay answers this route.
+- **The screen tests wait as long as a busy machine needs** (#5). Under `npm run check`, two sheet tests failed now and then because testing-library's `findBy` and `waitFor` give up after one second, and the sheet's IndexedDB writes and image reads can take longer while the typecheck and build run beside them. A vitest setup file (`test/setup.ts`) sets the wait to five seconds, under a 20-second test timeout, and a test pins both. Tests only; nothing shipped changes.
 
 ## 0.4.2 (2026-11-30)
 

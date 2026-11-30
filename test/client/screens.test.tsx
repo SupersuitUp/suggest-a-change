@@ -2,6 +2,7 @@
 // The screens, driven the way a person drives them. The adapters are fakes: nothing here sends anything.
 import 'fake-indexeddb/auto'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { getConfig } from '@testing-library/dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { STATUSES } from '../../src/contract.mjs'
 import type { Adapters, FieldProps, Identity } from '../../src/client/adapters.ts'
@@ -91,6 +92,13 @@ const foldToggle = () => screen.findByRole('button', { name: /^(What it carries|
 const openFold = async () => { const t = await foldToggle(); if (t.getAttribute('aria-expanded') !== 'true') fireEvent.click(t); return t }
 
 describe('the sheet', () => {
+  // #5: under load (npm run check with typecheck and build beside it) the sheet's IndexedDB writes and image reads took
+  // longer than testing-library's default one-second findBy/waitFor, and two tests here failed while the code was right.
+  it('waits for the screens as long as a busy machine needs, and less than a test may take', () => {
+    expect(getConfig().asyncUtilTimeout).toBeGreaterThanOrEqual(5000)
+    expect(getConfig().asyncUtilTimeout).toBeLessThan(20_000) // vitest.config.ts testTimeout: a wait must fail before the test does
+  })
+
   it('a voice note alone is a whole report', async () => {
     const { adapters, submitted, parts } = await setup()
     await sheet(adapters)
