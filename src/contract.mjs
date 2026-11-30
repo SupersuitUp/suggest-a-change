@@ -114,6 +114,20 @@ const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 /** A GitHub "owner/name": two plain segments, neither "." nor "..", so it can never walk out of /repos/ in a URL.
  *  @param {unknown} s @returns {s is string} */
 export const isRepoName = (s) => typeof s === "string" && REPO.test(s) && !s.split("/").some((p) => p === "." || p === "..");
+/** A second sighting: one person's words added, as a comment, to an OPEN issue someone else filed. The relay's
+ *  `comment` action, its filer and Supersuit's client all read this one shape. */
+export const COMMENT = { action: "comment", maxWords: 20_000 };
+/** `{ repo, number, words }` for a sighting: problems as a list, empty when it may be sent.
+ *  @param {{ repo?: unknown, number?: unknown, words?: unknown }} c @returns {string[]} */
+export function validComment(c) {
+  if (!c || typeof c !== "object" || Array.isArray(c)) return ["a sighting is not an object"];
+  const errs = [];
+  if (!isRepoName(c.repo)) errs.push("repo is not owner/name");
+  if (!Number.isInteger(c.number) || c.number < 1) errs.push("number is not an issue number");
+  if (typeof c.words !== "string" || !c.words.trim()) errs.push("words are needed");
+  else if (c.words.trim().length > COMMENT.maxWords) errs.push(`words are longer than ${COMMENT.maxWords} characters`);
+  return errs;
+}
 /** The issue a report became: `{ repo: "owner/name", number, url }`, the url on github.com. Problems as a list. */
 export function validIssue(issue) {
   if (!issue || typeof issue !== "object" || Array.isArray(issue)) return ["issue is not an object"];

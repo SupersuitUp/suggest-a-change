@@ -1,6 +1,6 @@
 // RUN YOUR OWN SUGGESTION RELAY. One handler on a server the repo's owner runs, holding the private key of a GitHub App
 // the owner created (contents: write, issues: write) and installed on the repos suggestions go to. It does four things,
-// chosen by the last segment of the path it is mounted on (.../file, .../follow-up, .../status, .../attach):
+// chosen by the last segment of the path it is mounted on (.../file, .../follow-up, .../status, .../attach, .../comment):
 //
 // - file: for someone with NO access to the repo, not even read. The relay runs the privacy catch itself, saves the
 //   files to the suggestion-attachments branch, then opens the issue AS THE APP with the filer's name (never their
@@ -8,17 +8,19 @@
 // - follow-up and status: only for the identity that filed that report.
 // - attach: for a filer who opened the issue themselves but cannot push; the relay proves they could file there by
 //   reading the issue and requiring it to carry the report.
+// - comment: a second sighting, for any signed-in identity, on any OPEN issue in a repo it may file on. Posted as the
+//   App with the identity's name, and counted against the same daily allowance as a filing.
 //
 // With `transcribe`, the relay also writes the transcript of each voice note a request brings without one, before the
 // privacy catch, so the transcript is caught like the words. A transcriber that fails or is slow never stops a filing.
 //
 // Web-standard only: Request, Response, fetch, crypto.subtle.
-import { CEILINGS, isRepoName, isReportId, validContact, validateReport } from '../contract.mjs'
+import { CEILINGS, isRepoName, isReportId, validComment, validContact, validateReport } from '../contract.mjs'
 import { cappedText, json } from '../server/http.ts'
 import { ACCEPTED_TYPES, canonicalType, sameType, sniffType } from '../server/sniff.ts'
 import { withPlace, type GeoHook } from '../server/geo.ts'
 import { addFollowUp, fileIssue, github, GitHubError, issueStates, issueStatus, type Fetch } from './api.ts'
-import { BODY_LIMIT, composeIssue, endsWithFiledBy } from './compose.ts'
+import { BODY_LIMIT, composeIssue, endsWithFiledBy, FILED_BY, sightingLine } from './compose.ts'
 import { ATTACHMENTS_BRANCH, attachmentUrl, branchHost } from './hosts.ts'
 import { privacyCatch, redact, type Person } from './privacy.ts'
 
@@ -212,7 +214,7 @@ export interface StagingAdapter {
 export const FILING_LEASE_MS = 5 * 60_000
 const FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/
 const B64 = /^[A-Za-z0-9+/]+={0,2}$/
-const ACTIONS = ['file', 'follow-up', 'status', 'attach', 'upload-url'] as const
+const ACTIONS = ['file', 'follow-up', 'status', 'attach', 'comment', 'upload-url'] as const
 type Action = (typeof ACTIONS)[number]
 
 const enc = new TextEncoder()
@@ -286,6 +288,9 @@ async function bytesOf(got: ReadableStream<Uint8Array> | Uint8Array | ArrayBuffe
   return out
 }
 
+/** Someone's own words in a fence long enough that nothing inside can close it: a follow-up and a sighting alike. */
+const fenced = (s: string) => { const run = Math.max(0, ...[...s.matchAll(/`+/g)].map((m) => m[0].length)); const f = '`'.repeat(Math.max(3, run + 1)); return `${f}\n${s}\n${f}` }
+
 export function createSuggestionRelay(opts: SuggestionRelayOptions, only?: Action): (req: Request) => Promise<Response> {
   const limits: RelayLimits = { ...RELAY_LIMITS }
   for (const [k, v] of Object.entries(opts.limits ?? {}) as [keyof RelayLimits, number][]) {
@@ -306,7 +311,7 @@ export function createSuggestionRelay(opts: SuggestionRelayOptions, only?: Actio
   const budget = b64(limits.bytesPerPersonPerDay) + room
   const oneCap = Math.min(b64(Math.min(limits.inlineBytes, Math.max(limits.imageBytes, limits.videoBytes, limits.voiceBytes))) + room, budget)
   const reportCap = Math.min(b64(Math.min(limits.inlineBytes, limits.imageBytes) * limits.images + Math.min(limits.inlineBytes, limits.videoBytes) * limits.videos + Math.min(limits.inlineBytes, limits.voiceBytes) * 10) + 4 * room, budget)
-  const caps: Record<Action, number> = { file: reportCap, 'follow-up': oneCap, status: room, attach: oneCap, 'upload-url': room }
+  const caps: Record<Action, number> = { file: reportCap, 'follow-up': oneCap, status: room, attach: oneCap, comment: room, 'upload-url': room }
   const bad = (error: string) => json(400, { error })
   const gone = (e: unknown) => json(502, { error: 'GitHub could not be reached or refused the relay; try again', ...(e instanceof GitHubError ? { status: e.status } : {}) })
 
@@ -538,7 +543,6 @@ export function createSuggestionRelay(opts: SuggestionRelayOptions, only?: Actio
     const folder = `attachments/${reportId}`
     const links = files.map((f) => { const url = attachmentUrl(repo, ATTACHMENTS_BRANCH, `${folder}/${f.name}`); return f.kind === 'image' ? `![${f.name}](${url})` : `[${f.name}](${url})` })
     // A follow-up is the person's own words, so it sits in a fence like the words of the report.
-    const fenced = (s: string) => { const run = Math.max(0, ...[...s.matchAll(/`+/g)].map((m) => m[0].length)); const f = '`'.repeat(Math.max(3, run + 1)); return `${f}\n${s}\n${f}` }
     const text = ['## Added later', words.trim() ? fenced(words.trim()) : '', transcript ? `\n### Voice note\n${fenced(transcript.trim())}` : '', heard.note ? `\n${heard.note}` : '', links.length ? `\n${links.join('\n')}` : ''].filter(Boolean).join('\n')
     if (text.length > BODY_LIMIT) return json(413, { error: `that follow-up is longer than GitHub takes in a comment (${BODY_LIMIT} characters)` })
     const held = await reserve(account, reportId, inlineBytesOf(files))
@@ -661,7 +665,39 @@ export function createSuggestionRelay(opts: SuggestionRelayOptions, only?: Actio
     } catch (e) { await usage.release(held.token); return gone(e) }
   }
 
-  const run: Record<Action, (me: RelayIdentity, body: Record<string, unknown>, req: Request) => Promise<Response>> = { file, 'follow-up': followUp, status, attach, 'upload-url': uploadUrl }
+  /** A second sighting: one person's words on an OPEN issue someone else filed, posted as the App under the name the
+   *  host gives them. The body is composed and measured before anything is written or counted. */
+  async function comment(me: RelayIdentity, body: Record<string, unknown>): Promise<Response> {
+    const account = me.account
+    const problems = validComment(body)
+    if (problems.length) return bad(problems[0])
+    const repo = body.repo as string
+    const number = body.number as number
+    const refused = await allowed(account, repo); if (refused) return refused
+    const caught = catchIt({ words: (body.words as string).trim() }, account, body.redacted === true); if ('res' in caught) return caught.res
+    const name = typeof me.name === 'string' && me.name.trim() ? me.name.trim().slice(0, 100) : 'Someone'
+    const text = ['## Another sighting', fenced(caught.clean.words), '', FILED_BY, sightingLine(name, me.role ?? 'member')].join('\n')
+    if (text.length > BODY_LIMIT) return json(413, { error: `that sighting is longer than GitHub takes in a comment (${BODY_LIMIT} characters)` })
+    // The same allowance as a filing; the same sighting twice in a day (a queue retry after a lost answer) holds once.
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(`${repo}#${number}\n${body.words}`)))
+    const sightingKey = 'c-' + [...digest].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 16)
+    const held = await reserve(account, sightingKey, 0); if (held instanceof Response) return held
+    const fail = async (res: Response) => { await usage.release(held.token); return res }
+    try {
+      const token = await repoToken(repo); if (token instanceof Response) return fail(token)
+      // Never "no such action" in a refusal here: the client reads that phrase as a missing route and queues forever.
+      let found: { pull_request?: unknown; state?: string }
+      try { found = (await github({ ...cfgBase, token }, 'GET', `/repos/${repo}/issues/${number}`)).body }
+      catch (e) { if (e instanceof GitHubError && e.status === 404) return fail(json(404, { error: `issue #${number} is not on ${repo}` })); throw e }
+      if (found.pull_request) return fail(json(410, { error: `#${number} is a pull request, not an issue` }))
+      if (found.state === 'closed') return fail(json(410, { error: `issue #${number} is closed, so a sighting is a new report` }))
+      const got = await addFollowUp({ repo, token, fetch: opts.fetch, api: opts.api }, number, text)
+      try { await usage.commit(held.token) } catch { /* the day's count is best effort once the comment exists */ }
+      return json(200, { number, url: got.url })
+    } catch (e) { await usage.release(held.token); return gone(e) }
+  }
+
+  const run: Record<Action, (me: RelayIdentity, body: Record<string, unknown>, req: Request) => Promise<Response>> = { file, 'follow-up': followUp, status, attach, comment, 'upload-url': uploadUrl }
   /** What this relay can take, so a filer knows before it sends (no sign-in needed: it says nothing about anyone). */
   const capabilities = () => json(200, {
     actions: ACTIONS.filter((a) => (only ? a === only : a !== 'upload-url' || Boolean(opts.staging))),
@@ -672,7 +708,7 @@ export function createSuggestionRelay(opts: SuggestionRelayOptions, only?: Actio
   })
 
   return async function relay(req: Request): Promise<Response> {
-    // The action is the last segment of the path the handler is mounted on: .../file, .../follow-up, .../status, .../attach.
+    // The action is the last segment of the path the handler is mounted on: .../file, .../follow-up, .../status, .../attach, .../comment.
     const last = new URL(req.url).pathname.replace(/\/+$/, '').split('/').pop() ?? ''
     if (req.method === 'GET' && last === 'capabilities') return capabilities()
     const found = (ACTIONS as readonly string[]).find((a) => a === last && (a !== 'upload-url' || opts.staging)) as Action | undefined

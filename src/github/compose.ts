@@ -231,6 +231,11 @@ export const FILED_BY = '## Filed by'
 export function filedByLine(filer: string, role: string, appName: string | undefined, reportId: string): string {
   return `${inline(filer)} (${inline(role)}), through Suggest a change in ${appName ? `the ${inline(appName)}` : 'an app'}. Report ${inline(reportId)}.`
 }
+/** The last line of a second sighting (a comment on someone else's issue). It carries no report id, and its shape is
+ *  never one endsWithFiledBy accepts, so a comment can never pass for an issue's own Filed by line. */
+export function sightingLine(filer: string, role: string): string {
+  return `${inline(filer)} (${inline(role)}), through Suggest a change.`
+}
 /** Whether an issue's body ends with the composer's own Filed by line for this report, in either of its forms. */
 export function endsWithFiledBy(body: string, reportId: string): boolean {
   if (!/^r-\d{14}-[a-z0-9]{6}$/.test(reportId)) return false

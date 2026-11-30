@@ -3,7 +3,7 @@
 // owner's Mac with `gh`'s token.
 export { privacyCatch, redact, mayFileAsIs, normalize } from './privacy.ts'
 export type { Hit, HitKind, Person, CatchOptions } from './privacy.ts'
-export { composeIssue, whatGoes, destinationWords, pieces, BODY_LIMIT, filedByLine, endsWithFiledBy, FILED_BY } from './compose.ts'
+export { composeIssue, whatGoes, destinationWords, pieces, BODY_LIMIT, filedByLine, sightingLine, endsWithFiledBy, FILED_BY } from './compose.ts'
 export type { Piece, Destination, Draft, ComposeOptions, ComposedIssue } from './compose.ts'
 export { fileIssue, updateIssue, addFollowUp, issueStates, issueStatus, fileSuggestion, attachPending, github, GitHubError } from './api.ts'
 export type { GitHubConfig, FilingConfig, IssueState, FileSuggestionInput, FiledSuggestion, Fetch } from './api.ts'

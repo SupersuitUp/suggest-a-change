@@ -25,6 +25,9 @@ export interface RelayFiler {
   file(input: RelayFiling): Promise<{ number: number; url: string }>
   followUp(input: { repo: string; number: number; reportId: string; words?: string; transcript?: string; files?: RelayFile[]; redacted?: boolean }): Promise<{ id: number; url: string }>
   status(items: { repo: string; number: number }[]): Promise<{ repo: string; number: number; status: string; reason?: string }[]>
+  /** A second sighting on an OPEN issue someone else filed: answers the comment's link. A closed issue or a pull request
+   *  throws status 410, a missing issue 404 (file it as a new report then); a held sighting 409 with `{ held, hits }`. */
+  comment(input: { repo: string; number: number; words: string; redacted?: boolean }): Promise<{ number: number; url: string }>
   /** What the relay can take (asked once, then kept). */
   capabilities(): Promise<RelayCapabilities>
 }
@@ -83,6 +86,7 @@ export function relayFiler({ url, headers = {}, fetch }: { url: string; headers?
     async file(input) { return call('file', { ...input, files: await prepare(input.repo, String(input.report.id), input.files) }) },
     async followUp(input) { return call('follow-up', { ...input, files: await prepare(input.repo, input.reportId, input.files) }) },
     async status(items) { return (await call('status', { items })).items },
+    async comment(input) { return call('comment', input) },
   }
 }
 

@@ -2,7 +2,7 @@
 // push, through the operator's own GitHub App. Every refusal the relay makes has a test here.
 import { createPublicKey, generateKeyPairSync, verify } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
-import { branchHost, canFileDirectly, createAttachRelay, createSuggestionRelay, fileSuggestion, memoryUsage, RELAY_LIMITS, relayFiler, relayHost, toBase64 } from '../../src/github/index.ts'
+import { BODY_LIMIT, branchHost, canFileDirectly, createAttachRelay, createSuggestionRelay, endsWithFiledBy, fileSuggestion, memoryUsage, RELAY_LIMITS, relayFiler, relayHost, toBase64 } from '../../src/github/index.ts'
 
 const API = 'https://api.github.com'
 const ID = 'r-20261026170412-ab12cd'
@@ -45,6 +45,9 @@ function fakeGitHub(over: { publicKey?: string; files?: string[]; issueBody?: st
       return ok(200, { data })
     }
     if (url === `${API}/repos/acme/app/issues/7`) return ok(200, { number: 7, state: over.closedAt ? 'closed' : 'open', closed_at: over.closedAt ?? null, body: over.issueBody ?? `## What they said\nhi\n\n## Filed by\nA member (member), through Suggest a change in the app. Report ${ID}.`, user: { login: over.author ?? 'pat-gh' }, ...(over.pr ? { pull_request: {} } : {}) })
+    // Issues someone else filed, for a second sighting: 40 is open, 41 closed, 42 a pull request.
+    const other = /\/repos\/acme\/app\/issues\/(4[012])$/.exec(url)
+    if (c.method === 'GET' && other) { const n = Number(other[1]); return ok(200, { number: n, state: n === 41 ? 'closed' : 'open', body: 'someone else\'s report', ...(n === 42 ? { pull_request: {} } : {}) }) }
     if (url.startsWith(`${API}/repos/acme/app/issues/`)) return ok(404, { message: 'Not Found' })
     if (url.startsWith(`${API}/repos/acme/app/contents/attachments/${ID}?`)) return files.size ? ok(200, [...files].map((name) => ({ name, type: 'file' }))) : ok(404, { message: 'Not Found' })
     if (url === `${API}/repos/acme/app/git/ref/heads/suggestion-attachments`) return branch ? ok(200, { object: { sha: 'c1' } }) : ok(404, {})
@@ -505,9 +508,9 @@ describe('staging: files past a serverless body limit', () => {
 
   it('says what it can take, so a filer knows before it sends', async () => {
     const plain = await (await suggestions(fakeGitHub())(get('capabilities'))).json()
-    expect(plain).toMatchObject({ staging: false, inlineBytes: 3 * 2 ** 20, actions: ['file', 'follow-up', 'status', 'attach'] })
+    expect(plain).toMatchObject({ staging: false, inlineBytes: 3 * 2 ** 20, actions: ['file', 'follow-up', 'status', 'attach', 'comment'] })
     const st = fakeStaging()
-    expect(await (await suggestions(fakeGitHub(), { staging: st.staging })(get('capabilities'))).json()).toMatchObject({ staging: true, actions: ['file', 'follow-up', 'status', 'attach', 'upload-url'] })
+    expect(await (await suggestions(fakeGitHub(), { staging: st.staging })(get('capabilities'))).json()).toMatchObject({ staging: true, actions: ['file', 'follow-up', 'status', 'attach', 'comment', 'upload-url'] })
   })
 
   it('upload-url answers a one-time signed PUT for staging/<account>/<report>/<name>, with the day\'s bytes held up front', async () => {
@@ -800,5 +803,123 @@ describe('createSuggestionRelay: transcribe', () => {
     const get = new Request('https://relay.test/api/suggestions/capabilities', { method: 'GET' })
     expect(await (await suggestions(fakeGitHub())(get)).json()).toMatchObject({ transcribes: false })
     expect(await (await suggestions(fakeGitHub(), { transcribe: async () => 'x' })(get.clone())).json()).toMatchObject({ transcribes: true })
+  })
+})
+
+describe('createSuggestionRelay: comment, a second sighting', () => {
+  const sight = (over: Record<string, unknown> = {}, auth = 'Bearer member') => act('comment', { repo: 'acme/app', number: 40, words: 'I saw this too, on the notes screen.', ...over }, auth)
+
+  it('lets a signed-in identity with no filing of its own add a sighting to an open issue, as the App', async () => {
+    const g = fakeGitHub()
+    const res = await suggestions(g)(sight())
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ number: 40, url: 'https://github.com/acme/app/issues/40#issuecomment-901' })
+    const posted = g.calls.find((c) => c.method === 'POST' && c.url.endsWith('/issues/40/comments'))!
+    expect(posted.auth).toBe('Bearer inst-token')
+    const body = g.comments[0].body
+    expect(body.startsWith('## Another sighting\n```\nI saw this too, on the notes screen.\n```')).toBe(true)
+    const lines = body.trimEnd().split('\n')
+    expect(lines.slice(-2)).toEqual(['## Filed by', 'Pat Okafor (member), through Suggest a change.'])
+    expect(body).not.toContain('amy')
+    expect(body).not.toContain('pat@example.com')
+  })
+
+  it('takes the name from the identity, never from the request', async () => {
+    const g = fakeGitHub()
+    await suggestions(g)(sight({ filerName: 'Mallory' }))
+    expect(g.comments[0].body).toContain('Pat Okafor (member), through Suggest a change.')
+    expect(g.comments[0].body).not.toContain('Mallory')
+  })
+
+  it('a comment is never read as an issue\'s Filed by line', async () => {
+    const g = fakeGitHub()
+    await suggestions(g)(sight())
+    expect(endsWithFiledBy(g.comments[0].body, ID)).toBe(false)
+  })
+
+  it('refuses no sign-in, a repo the host does not allow, and a repo the App is not installed on', async () => {
+    const g = fakeGitHub()
+    expect((await suggestions(g)(sight({}, 'Bearer stranger'))).status).toBe(401)
+    const only = suggestions(g, { repos: (account: string) => (account === 'amy' ? ['acme/app'] : []) })
+    expect(await status(await only(sight({}, 'Bearer ben')))).toEqual([403, 'this account may not file on acme/app'])
+    expect(await status(await suggestions(g)(sight({ repo: 'other/x' })))).toEqual([403, 'the app is not installed on other/x'])
+    expect(g.comments).toHaveLength(0)
+  })
+
+  it('refuses bad fields', async () => {
+    const g = fakeGitHub()
+    const r = suggestions(g)
+    expect((await r(sight({ repo: 'nope' }))).status).toBe(400)
+    expect((await r(sight({ number: 0 }))).status).toBe(400)
+    expect((await r(sight({ number: 1.5 }))).status).toBe(400)
+    expect((await r(sight({ words: '   ' }))).status).toBe(400)
+    expect((await r(sight({ words: 'x'.repeat(20_001) }))).status).toBe(400)
+    expect(g.comments).toHaveLength(0)
+  })
+
+  it('a closed issue and a pull request answer 410; a missing issue 404, never "no such action"', async () => {
+    const g = fakeGitHub()
+    const r = suggestions(g)
+    expect(await status(await r(sight({ number: 41 })))).toEqual([410, 'issue #41 is closed, so a sighting is a new report'])
+    expect(await status(await r(sight({ number: 42 })))).toEqual([410, '#42 is a pull request, not an issue'])
+    const missing = await status(await r(sight({ number: 99 })))
+    expect(missing).toEqual([404, 'issue #99 is not on acme/app'])
+    expect(String(missing[1])).not.toContain('no such action')
+    expect(g.comments).toHaveLength(0)
+  })
+
+  it('a refusal gives the day\'s allowance back', async () => {
+    const g = fakeGitHub()
+    const r = suggestions(g, { limits: { perPersonPerDay: 1 } })
+    expect((await r(sight({ number: 41 }))).status).toBe(410)
+    expect((await r(sight())).status).toBe(200)
+  })
+
+  it('holds a phone number, posts it redacted when the filer says so, and refuses a credential', async () => {
+    const g = fakeGitHub()
+    const r = suggestions(g)
+    const held = await r(sight({ words: 'call me on +1 415 555 0134' }))
+    expect(held.status).toBe(409)
+    expect(await held.json()).toMatchObject({ held: true })
+    expect(g.comments).toHaveLength(0)
+    expect((await r(sight({ words: 'call me on +1 415 555 0134', redacted: true }))).status).toBe(200)
+    expect(g.comments[0].body).not.toContain('555 0134')
+    expect((await r(sight({ words: 'my key AKIA' + 'IOSFODNN7EXAMPLE' }))).status).toBe(422)
+    expect(g.comments).toHaveLength(1)
+  })
+
+  it('counts against the same daily cap as filings, and the same sighting twice reserves once', async () => {
+    const g = fakeGitHub()
+    const r = suggestions(g, { limits: { perPersonPerDay: 2 } })
+    expect((await r(sight())).status).toBe(200)
+    expect((await r(sight())).status).toBe(200) // a queue retry after a lost answer: not counted again
+    expect((await r(sight({ words: 'and again on the phone' }))).status).toBe(200)
+    expect(await status(await r(sight({ words: 'a third sighting' })))).toEqual([429, 'you have reached today\'s limit of suggestions'])
+  })
+
+  it('twenty filings then a comment answers 429', async () => {
+    const usage = memoryUsage()
+    for (let i = 0; i < 20; i++) await usage.reserve('amy', '2026-10-26', `r-${i}`, 0, { reports: 20, bytes: Infinity })
+    const g = fakeGitHub()
+    expect((await suggestions(g, { usage, limits: { perPersonPerDay: 20 } })(sight())).status).toBe(429)
+    expect(g.comments).toHaveLength(0)
+  })
+
+  it('the longest sighting the words cap allows, fenced at its worst, still fits in one comment', async () => {
+    // 20,000 backticks need a 20,001-backtick fence on each side; the comment stays under BODY_LIMIT, so the 413 guard
+    // (kept, as in follow-up) is only reached if the words cap is ever raised.
+    const g = fakeGitHub()
+    expect((await suggestions(g)(sight({ words: '`'.repeat(20_000) }))).status).toBe(200)
+    expect(g.comments[0].body.length).toBeLessThan(BODY_LIMIT)
+  })
+
+  it('lists comment in its capabilities, and relayFiler posts to it', async () => {
+    const g = fakeGitHub()
+    const handler = suggestions(g)
+    const get = new Request('https://relay.test/api/suggestions/capabilities', { method: 'GET' })
+    expect(((await (await handler(get)).json()) as { actions: string[] }).actions).toContain('comment')
+    const viaRelay = (async (input: RequestInfo | URL, init?: RequestInit) => (String(input).startsWith('https://relay.test/') ? handler(new Request(String(input), init)) : g.fetch(input, init))) as typeof globalThis.fetch
+    const filer = relayFiler({ url: 'https://relay.test/api/suggestions', headers: { authorization: 'Bearer member' }, fetch: viaRelay })
+    expect(await filer.comment({ repo: 'acme/app', number: 40, words: 'seen it too' })).toEqual({ number: 40, url: 'https://github.com/acme/app/issues/40#issuecomment-901' })
   })
 })

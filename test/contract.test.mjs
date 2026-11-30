@@ -230,3 +230,13 @@ test("size and length ceilings are enforced", () => {
   assert.ok(C.validateReport(good({ voice: [{ file: "v.m4a", ms: 300_001 }] })).some((e) => /voice/.test(e)));
   assert.ok(C.validateReport(good({ voice: [1, 2, 3, 4].map((i) => ({ file: `${i}.m4a`, ms: 250_000 })) })).some((e) => /voice/.test(e)));
 });
+
+test("validComment: a second sighting is a repo, an issue number and 1 to 20,000 characters of words", () => {
+  assert.deepEqual(C.COMMENT, { action: "comment", maxWords: 20_000 });
+  assert.deepEqual(C.validComment({ repo: "acme/app", number: 40, words: "seen it too" }), []);
+  assert.deepEqual(C.validComment({ repo: "acme/../x", number: 40, words: "x" }), ["repo is not owner/name"]);
+  assert.deepEqual(C.validComment({ repo: "acme/app", number: 0, words: "x" }), ["number is not an issue number"]);
+  assert.deepEqual(C.validComment({ repo: "acme/app", number: 4, words: "  " }), ["words are needed"]);
+  assert.deepEqual(C.validComment({ repo: "acme/app", number: 4, words: "x".repeat(20_001) }), ["words are longer than 20000 characters"]);
+  assert.deepEqual(C.validComment(null), ["a sighting is not an object"]);
+});
