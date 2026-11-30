@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.2 (2026-11-30)
+
+- **The words heard show under a voice note before Send** (#1). `Adapters` takes an optional `hear(key, blob, ms)`: the host's transcriber for one take, resolving the words or `null`, and allowed to throw when it cannot be reached. Once a take is kept and listed, the sheet calls it in the background (keeping the note never waits on it) and shows under the note's name "Hearing it…", then the words as plain text, or, when nothing was heard or the transcriber was out of reach, "The words get written out when it arrives." The words are kept on the note's saved details so a reopened draft shows them again, and a note removed while it was being heard stays removed. They are a preview: the report still carries the voice note and not the words, and whoever receives it writes the transcript (a relay given `transcribe`, or the owner's Mac). New strings `hearingIt` and `heardLater`; new classes `sac-item-text` and `sac-heard`. A host without `hear` sees no change. Written 2026-10-17 as 0.1.11, renumbered onto 0.4.1.
+
 ## 0.4.1 (2026-11-25)
 
 - **The receipt says what happens now.** A received report reads "Got it. You can follow it in My suggestions." It used to say Pluma would pick it up the next time the owner's Mac was on, which stopped being true when reports began to file straight through the relay (supersuit-dev#1494).

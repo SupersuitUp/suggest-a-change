@@ -89,6 +89,12 @@ export interface Adapters {
   context?: (() => Promise<AppContextItem[]>) | { items?(): Promise<AppContextItem[]>; precise?: boolean; off?: readonly ContextKey[] }
   /** How to reach the sender, from what the app already knows. Shared by default to a private repo, off for a public one. */
   contact?(): Promise<Contact | null>
+  /** The host's transcriber for one take, so the person sees the words before Send. Called in the background
+   *  once a note is kept and listed, with the note's key, its recording and its length; resolves the words, or
+   *  null when nothing could be heard, and may throw when the transcriber cannot be reached. The words are a
+   *  preview only: the report carries the voice note, and whoever receives it writes the transcript. Without it
+   *  a note shows only its name. */
+  hear?(key: string, blob: Blob, ms: number): Promise<string | null>
 }
 
 /** The issue's destination as the sheet shows it: the repo, whether it is public, the GitHub login it files from,
