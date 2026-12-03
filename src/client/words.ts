@@ -106,8 +106,19 @@ export interface Strings {
   entryMoved: string
   /** The one toast per open. `words` is the status's own word (wordsFor); `note` is the not-now reason, when there is one. */
   movedToast: (words: string, note?: string) => string
-  /** The link to the issue a report became. */
+  /** The link to the issue a report became (on the detail screen). */
   issueLink: (n: number) => string
+  /** A row's meaning line when the status's own words do not name the issue ("Closed as completed, issue #6"), so each card
+   *  says its number once, inside it. */
+  withIssue: (meaning: string, n: number) => string
+  /** The button under My suggestions that draws the next page, with how many it adds. */
+  showMore: (n: number) => string
+  /** The one tap from the open list to the fixed and closed ones, and back, each with its count. */
+  closedToggle: (n: number) => string
+  openToggle: (n: number) => string
+  /** My suggestions when nothing is still open, or nothing is closed yet. */
+  mineNoneOpen: string
+  mineNoneClosed: string
   /** The accessible name of the list of context, each row a tick box. */
   contextLegend: string
   /** The app's own note, shown under the what-goes list (or the one line) and before Send, never instead of it: what
@@ -214,6 +225,12 @@ export const DEFAULT_STRINGS: Strings = {
   entryMoved: 'One of your suggestions has news',
   movedToast: (words, note) => (note ? `Your suggestion: ${words}. ${note}` : `Your suggestion: ${words}`),
   issueLink: (n) => `Issue #${n}`,
+  withIssue: (meaning, n) => `${meaning}, issue #${n}`,
+  showMore: (n) => `Show ${n} more`,
+  closedToggle: (n) => `Fixed or closed (${n})`,
+  openToggle: (n) => `Still open (${n})`,
+  mineNoneOpen: 'Nothing you sent is still open.',
+  mineNoneClosed: 'Nothing you sent is closed yet.',
   contextLegend: 'Also shared, so it can be fixed (untick anything to leave it out)',
   destinationNote: '',
   filesOn: (repo) => `Files an issue on ${repo}`,

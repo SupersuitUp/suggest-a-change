@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.2 (2026-12-03)
+
+- **My suggestions shows what is still open.** The owner, 2026-12-03: "what are the ones that are still open that haven't been fixed yet. For the ones that have been already fixed, that should be in a different like extra click". Done and not-planned reports wait behind one button, "Fixed or closed (N)", which says New when one of them moved; "Still open (N)" goes back. With nothing open the list says "Nothing you sent is still open."
+- **A page at a time.** Each list draws 50 rows (`pageSize` on `MySuggestions` changes it) and a "Show N more" under them, so a history of nearly two thousand reports opens at once.
+- **Each card names its issue once, inside it.** The list no longer draws an "Issue #N" link under each card, which repeated the card's own "Filed as issue #N". A closed card names its number in its meaning line ("Closed as completed, issue #6"); the link to the issue is on the detail screen. New words: `withIssue`, `showMore`, `closedToggle`, `openToggle`, `mineNoneOpen`, `mineNoneClosed`.
+
 ## 0.4.1 (2026-11-25)
 
 - **The receipt says what happens now.** A received report reads "Got it. You can follow it in My suggestions." It used to say Pluma would pick it up the next time the owner's Mac was on, which stopped being true when reports began to file straight through the relay (supersuit-dev#1494).

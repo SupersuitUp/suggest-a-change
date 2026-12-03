@@ -1,5 +1,7 @@
 'use client'
 // MY SUGGESTIONS: everything this person has sent, newest first, each with its status in plain words.
+// Only what is still open shows by default; the fixed and closed ones are one counted tap away (the owner, 2026-12-03).
+// Each list draws a page at a time (50 by default) with a "Show N more" under it, and each card names its issue once.
 // A report still on the phone is listed too (as "On this phone"), with the app's refusal and a Try again
 // when it gave one. Only this signed-in account's reports are shown; another person's waiting reports
 // on the same phone are not.
@@ -11,13 +13,22 @@ import { useRuntime, useTick } from './runtime.ts'
 import { moved, onSeen } from './seen.ts'
 import { dropCache, isRefusal, mineCacheKey, pruneOnes, readCache, useClearOnSignOut, writeCache } from './view-cache.ts'
 import { Toasts } from './toast.tsx'
-import { currentStatus } from '../contract.mjs'
-import { linkableIssue, statusMeaning, statusWords, stringsFor } from './words.ts'
+import { currentStatus, END } from '../contract.mjs'
+import { statusMeaning, statusWords, stringsFor } from './words.ts'
 
 type Row = Summary & { error?: string }
 
-export function MySuggestions({ adapters, onOpen }: { adapters: Adapters; onOpen?(id: string): void }) {
+/** How many rows a list draws before its "Show N more". */
+export const PAGE_SIZE = 50
+/** Fixed, declined or otherwise closed: these wait behind the one tap. */
+const isClosed = (status: string) => (END as readonly string[]).includes(currentStatus(status))
+
+export function MySuggestions({ adapters, onOpen, pageSize = PAGE_SIZE }: { adapters: Adapters; onOpen?(id: string): void; pageSize?: number }) {
   const S = stringsFor(adapters.words)
+  const page = Math.max(1, Math.floor(pageSize) || PAGE_SIZE)
+  // Which list is drawn, and how many rows of each: a periodic reload keeps both; another account starts over.
+  const [closedView, setClosedView] = useState(false)
+  const [shown, setShownAll] = useState({ open: page, closed: page })
   const owner = adapters.words.owner
   const { rt, who } = useRuntime(adapters)
   const tick = useTick(rt)
@@ -35,7 +46,7 @@ export function MySuggestions({ adapters, onOpen }: { adapters: Adapters; onOpen
   // The first answer after mount ends "Updating"; later periodic reloads refresh quietly.
   const answered = useRef(false)
   useClearOnSignOut(rt, who, adapters.words.app)
-  useEffect(() => { loads.current++; known.current = null; answered.current = false; setRows(null); setOpen(null); setBad(''); setUpdating(false); setFresh(new Set()) }, [rt])
+  useEffect(() => { loads.current++; known.current = null; answered.current = false; setRows(null); setOpen(null); setBad(''); setUpdating(false); setFresh(new Set()); setClosedView(false); setShownAll({ open: page, closed: page }) }, [rt])
   // Leaving the screen retires every load and recount still running, as a new account does: none may set state after.
   useEffect(() => () => { loads.current++ }, [])
 
@@ -113,26 +124,34 @@ export function MySuggestions({ adapters, onOpen }: { adapters: Adapters; onOpen
       </section>
     )
   }
+  const openRows = (rows ?? []).filter((r) => !isClosed(r.status))
+  const closedRows = (rows ?? []).filter((r) => isClosed(r.status))
+  const key = closedView ? 'closed' : 'open'
+  const list = closedView ? closedRows : openRows
+  const limit = shown[key]
+  /** A card's meaning line, naming its issue when the status's own words do not, so the number is said once, inside it. */
+  const rowMeaning = (r: Row) => {
+    const m = statusMeaning(r.status, owner, r.issue)
+    const n = (r.issue as { number?: unknown } | undefined)?.number
+    return m && Number.isInteger(n) && !m.includes(`#${n}`) ? S.withIssue(m, n as number) : m
+  }
   return (
     <section className="sac-mine" aria-labelledby="sac-mine-title">
       <h2 id="sac-mine-title" className="sac-title">{S.mineTitle}</h2>
       {bad ? <p role="alert" className="sac-error">{bad}</p> : null}
       {updating ? <p role="status" className="sac-muted" data-updating="">{S.updating}</p> : null}
-      {rows === null ? <p>{S.loading}</p> : rows.length === 0 ? <p>{S.mineEmpty}</p> : (
+      {rows === null ? <p>{S.loading}</p> : rows.length === 0 ? <p>{S.mineEmpty}</p> : list.length === 0 ? <p>{closedView ? S.mineNoneClosed : S.mineNoneOpen}</p> : (
         <ul className="sac-list">
-          {rows.map((r) => {
+          {list.slice(0, limit).map((r) => {
             const preview = typeof r.words === 'string' ? r.words : typeof r.title === 'string' ? r.title : ''
-            const issue = linkableIssue(r.issue)
             return (
               <li key={r.id} className="sac-row" data-status={currentStatus(r.status)}>
                 <button type="button" className="sac-row-button" onClick={() => (onOpen ? onOpen(r.id) : setOpen(r.id))}>
                   {fresh.has(r.id) ? <span className="sac-new" data-new="">{S.newMark}</span> : null}
                   {preview ? <span className="sac-row-words">{preview}</span> : null}
                   <span className="sac-row-status">{statusWords(r.status, owner)}</span>
-                  <span className="sac-muted">{statusMeaning(r.status, owner, r.issue)}</span>
+                  <span className="sac-muted">{rowMeaning(r)}</span>
                 </button>
-                {/* The row links to the issue; someone who cannot read the repo still sees the number and the state. */}
-                {issue ? <a className="sac-issue-link" href={issue.url} target="_blank" rel="noopener noreferrer">{S.issueLink(issue.number)}</a> : null}
                 {r.error ? (
                   <>
                     <p role="alert" className="sac-error">{r.error}</p>
@@ -144,6 +163,15 @@ export function MySuggestions({ adapters, onOpen }: { adapters: Adapters; onOpen
           })}
         </ul>
       )}
+      {list.length > limit ? (
+        <button type="button" className="sac-button sac-more" data-show-more="" onClick={() => setShownAll((s) => ({ ...s, [key]: s[key] + page }))}>{S.showMore(Math.min(page, list.length - limit))}</button>
+      ) : null}
+      {rows && rows.length && (closedView || closedRows.length) ? (
+        <button type="button" className="sac-button sac-switch" data-show-closed={closedView ? undefined : ''} data-show-open={closedView ? '' : undefined} onClick={() => setClosedView((v) => !v)}>
+          {!closedView && closedRows.some((r) => fresh.has(r.id)) ? <span className="sac-new" data-new="" aria-hidden="true">{S.newMark}</span> : null}
+          {closedView ? S.openToggle(openRows.length) : S.closedToggle(closedRows.length)}
+        </button>
+      ) : null}
       <Toasts />
     </section>
   )
