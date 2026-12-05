@@ -315,6 +315,27 @@ issueStatus(states[0]); // "open" | "done" | "not-planned"; a closed issue's `re
 - `fileIssue`, `updateIssue`, `addFollowUp` are the REST calls; `fileIssue` creates missing labels first and skips one it may not create (a read-only filer; GitHub then keeps only the labels they may set).
 - `AttachmentHost` is `{ put({ repo, issue, reportId }, { name, type, bytes }) -> { url } }`. Every file goes to `attachments/<report id>/<file>` on the repo's own `suggestion-attachments` branch (made the first time, as an orphan sharing no history with the code), linked as `https://github.com/<repo>/blob/suggestion-attachments/<path>?raw=true`, which renders for exactly the people who can read the repo. `branchHost({ repo, token })` writes with a token that can push. `relayHost({ url, headers })` sends the file to an attachment relay (below) with whatever header your relay checks, for the many filers who can open an issue but cannot push.
 
+### Filing through the relay from your app's server (`./relay-app`)
+
+An app with no maintainer Mac files its suggestions itself, through the Supersuit Suggestions relay. The server holds no GitHub token; it is one more maintainer in the store (`RELAY_MAINTAINER`), and its queue is `listOpenFor` for that id.
+
+```ts
+import { relayConfig, filerFor, firestoreLedger, backfillReports, attest, relayPass, relayStatusPass, relayBackfill, RELAY_MAINTAINER } from "@supersuit/suggest-a-change/relay-app";
+
+const config = relayConfig("https://notes.example")!;               // { url, host }, or null without an https site
+const ledger = firestoreLedger(db, { records: "report_relay", sends: "report_relay_sends" }); // or your own RelayLedger
+const deps = { store, ledger, filerFor: (id) => filerFor(config, ledger, id), repo: "acme/notes", app: "notes", appName: "Notes", owner: "Alex", tell };
+
+await relayBackfill(ledger, () => backfillReports(db, "reports", RELAY_MAINTAINER)); // once: reports sent before the switch
+await relayPass(deps);        // after a send or a follow-up, and on a timer
+await relayStatusPass(deps);  // on a timer: a closed issue comes back to the sender
+```
+
+- **The callback contract.** Every request carries `authorization: App <host>` (pass `scheme` to `filerFor` to keep another, e.g. `Family`) and `x-suggestion-report: <id>`. Before it sends, `filerFor` records the sha256 of the exact body. The relay then POSTs `{ action, digest }` to `https://<host>/<your attest path>/` and files only when the answer is `{ ok: true }`. Your route answers `{ ok: await attest(ledger, id, body) }`, which is true only for a body this server sent for that report and action in the last two minutes.
+- **The host must be on the relay's own list.** A host the relay does not know is refused whatever it says.
+- The relay runs its own privacy catch: a hit answers 409 and the report is held, recording only the kinds of thing found. The report sent is the contract's shape with `who: { role: 'member' }`, never the member's id or name.
+- `SUGGEST_RELAY_URL` (or `FY_SUGGEST_RELAY_URL`) moves the relay, https only. `maintainer` in the deps changes the queue id; `memoryLedger()` is for tests.
+
 ### Run your own suggestion relay
 
 A relay is one route on a server you run. It acts as a GitHub App you own, and your repo trusts nobody else's server. It does five things, chosen by the **last segment of the path** it is mounted on: `.../file`, `.../follow-up`, `.../status`, `.../attach` and `.../comment`, each a POST with a JSON body. Any other last segment is 404.
