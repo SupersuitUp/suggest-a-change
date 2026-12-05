@@ -1,6 +1,6 @@
 {
   "name": "@supersuit/suggest-a-change",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "description": "The report format and flow behind a Suggest a change button: what a report is, who acts at each step, the screens, and the check every app runs. The contract has zero dependencies.",
   "type": "module",
   "bin": {
@@ -23,6 +23,10 @@
     "./github": {
       "types": "./dist/github/index.d.ts",
       "import": "./dist/github/index.js"
+    },
+    "./relay-app": {
+      "types": "./dist/relay-app/index.d.ts",
+      "import": "./dist/relay-app/index.js"
     },
     "./check": "./src/check/index.mjs",
     "./styles.css": "./src/client/styles.css",
