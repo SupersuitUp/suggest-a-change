@@ -1,6 +1,10 @@
 # Changelog
 
-## 0.6.0 (2026-12-07)
+## 0.6.1 (2026-12-07)
+
+The 0.6.0 tag never published: its release check refused a comment. 0.6.1 is the same change.
+
+## 0.6.0 (2026-12-07, not published)
 
 - **Every suggestion names who sent it** (ContinentalWorks/family-template#22). A report filed from a living-template app named its filer only as "A family member", so whoever fixed it could not tell who asked. `createReportHandlers`' `identity(req)` now answers `{ account, name }` with `name` required in its type; submit keeps it as `who.name` (one line, at most 60 characters) and refuses a sender with no name with 422. `./relay-app` sends `who: { role, name }` and the same name as the filing's `filerName`, so the relay's Filed by line reads "<name> (<role>), through Suggest a change in the <app>"; a report stored before this files with no name, as before. Filing from the app's server uses the stored name when `nameOf` gives none. The privacy catch no longer counts the filer's own name, in `filerName`, as a third party (a credential, an email or a phone there still is). BREAKING for hosts: pass `name` from `identity`.
 
