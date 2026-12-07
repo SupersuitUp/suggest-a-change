@@ -14,13 +14,18 @@
 // WHO SAYS WHAT. There is no secret. Each request carries `authorization: <scheme> <this app's host>` and
 // `x-suggestion-report: <report id>`. Before it sends, the server records the sha256 of the exact body under that report
 // and action (RelayLedger.recordSend). The relay then calls this host back at its attest route, and files only when
-// `attest` says yes. The relay takes only hosts on its own list, names the filer "A family member" or the like (no name
-// is sent: reportOf sends `who: { role: 'member' }` only), and runs its own privacy catch: a hit answers 409 and the
-// report is HELD here, with the kinds of thing it found and never the words.
+// `attest` says yes. The relay takes only hosts on its own list, and runs its own privacy catch: a hit answers 409 and
+// the report is HELD here, with the kinds of thing it found and never the words.
+//
+// WHO ASKED. Every report names the person who sent it (ContinentalWorks/family-template#22, 2026-12-07): the server
+// half refuses a submit from a member with no name, so the stored report carries `who.name`, and reportOf sends
+// `who: { role, name }` with the same name as the filing's `filerName`. The relay's Filed by line reads
+// "<name> (<role>), through Suggest a change in <app>". Until 2026-12-07 no name was sent and the line said
+// "A family member"; a report stored before then still files that way, with no name.
 //
 // Every step is idempotent: the relay answers the same issue for the same report id, a status moves only from the status
 // it was read at, and a follow-up is sent once (RelayRecord.sent). Web-standard only (fetch, crypto.subtle).
-import { END, FLOW, currentStatus, meaningFor, wordsFor } from '../contract.mjs'
+import { END, FLOW, ROLES, currentStatus, meaningFor, wordsFor } from '../contract.mjs'
 import { INCOMPLETE_GRACE_MS, READ_TTL_MS, reportRevision, type HostedStore, type StoredReport, type SubmitterNews } from '../server/handlers.ts'
 import { GitHubError, type Fetch } from '../github/api.ts'
 import { relayFiler, type RelayFile, type RelayFiler } from '../github/filer.ts'
@@ -203,10 +208,16 @@ const ups = (r: StoredReport) => (r.followUps as Up[] | undefined) ?? []
 const fileNames = (r: StoredReport) => [...media(r).map((m) => m.file), ...voice(r).map((v) => v.file), ...ups(r).flatMap((f) => (f.voice ?? []).map((v) => v.file))]
 const complete = (r: StoredReport) => fileNames(r).every((f) => r.files?.[f]?.sha256)
 
-/** The report as the contract shapes it, which is all the relay is sent: never the store's bookkeeping, never the member. */
+/** The sender's name as the report keeps it, or undefined for a report stored before names were required. */
+const nameOf = (r: StoredReport) => (typeof r.who?.name === 'string' && r.who.name.trim() ? r.who.name.trim() : undefined)
+
+/** The report as the contract shapes it, which is all the relay is sent: never the store's bookkeeping, never the
+ *  member's key. `who` is the sender's role and name, so the issue says who asked. */
 export function reportOf(r: StoredReport): Record<string, unknown> {
+  const name = nameOf(r)
   return {
-    id: r.id, kind: r.kind, words: (r.words as string | undefined) ?? '', who: { role: 'member' },
+    id: r.id, kind: r.kind, words: (r.words as string | undefined) ?? '',
+    who: { role: ROLES.includes(r.who?.role) ? r.who.role : 'member', ...(name ? { name } : {}) },
     voice: r.voice ?? [], media: r.media ?? [], where: r.where, diagnostics: r.diagnostics, followUps: [],
     ...(r.context ? { context: r.context } : {}),
   }
@@ -258,6 +269,7 @@ async function one(d: RelayAppDeps, r: StoredReport): Promise<string> {
       const version = (r.diagnostics as { appVersion?: unknown } | undefined)?.appVersion
       issue = await d.filerFor(r.id).file({
         repo: d.repo, app: d.app, report: reportOf(r), ...(d.appName ? { appName: d.appName } : {}),
+        ...(nameOf(r) ? { filerName: nameOf(r) } : {}),
         ...(typeof version === 'string' ? { appVersion: version } : {}),
         files: await readFiles(d, r, [...media(r).map((m) => m.file), ...voice(r).map((v) => v.file)]),
       })

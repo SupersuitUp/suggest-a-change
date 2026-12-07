@@ -24,7 +24,9 @@ export interface FileState { pending?: { type: string; bytes: number; issuedAt?:
 export interface FollowUp { followId: string; words: string; at: string; by: string; voice: { file: string; ms: number }[] }
 export interface StoredReport {
   id: string
-  who: { member: string; role: string; contact?: { email?: string; phone?: string; handle?: string } }
+  /** `name` is the signed-in member's name in the app at the time they sent it, which the issue's Filed by line shows.
+   *  Every report since 2026-12-07 carries one (submit refuses a sender with none); reports stored before that may not. */
+  who: { member: string; name?: string; role: string; contact?: { email?: string; phone?: string; handle?: string } }
   timeline: TimelineEntry[]
   receivedAt: string
   /** Server-side state per attachment: the upload link that was issued, and what finalize verified. */
@@ -111,8 +113,10 @@ export interface GitHubFiling {
 }
 export interface ReportHandlerOptions {
   store: HostedStore
-  /** The signed-in member, or null. Anything but `account` is ignored: the role is decided here. */
-  identity(req: Request): Promise<{ account: string } | null>
+  /** The signed-in member, or null. `name` is REQUIRED: their name as the app shows it (never their key or email), which
+   *  the report carries so whoever fixes it knows who asked; a submit from someone with no name is refused in words.
+   *  Anything but `account` and `name` is ignored: the role is decided here. */
+  identity(req: Request): Promise<{ account: string; name: string } | null>
   /** Member keys with maintainer permission. Ordinary membership is never this. */
   maintainers: string[]
   /** Which maintainer's Mac is calling (by its agent key), or null. */
@@ -145,6 +149,8 @@ export interface ReportHandlerOptions {
 
 export const LEASE_MS = 10 * 60_000
 const WORDS_MAX = 20_000
+/** The longest sender's name a report keeps (the relay keeps 60 too). */
+const NAME_MAX = 60
 // Sized from the field limits: words and the three answers at 4 bytes a character (any script), plus the rest.
 // A maximal report in Chinese or emoji fits; the whole is still a small fraction of the 4 MB no handler may exceed.
 export const BODY_CAP = 4 * WORDS_MAX * 4 + 64 * 1024
@@ -230,7 +236,10 @@ export function createReportHandlers(opts: ReportHandlerOptions) {
   const roleOf = (m: string) => (isMaintainer(m) ? 'maintainer' : 'member')
 
   const wrongMethod = (req: Request, m: string) => (req.method === m ? null : json(405, { error: 'method not allowed' }))
-  const whoIs = async (req: Request) => { const me = await identity(req); return me && typeof me.account === 'string' && me.account ? me.account : null }
+  const accountOf = (me: { account?: unknown } | null) => (me && typeof me.account === 'string' && me.account ? me.account : null)
+  const whoIs = async (req: Request) => accountOf(await identity(req))
+  /** The signed-in member's name as one short line, or '' when the app gave none. */
+  const nameOf = (me: { name?: unknown } | null) => (typeof me?.name === 'string' ? me.name.replace(/\s+/g, ' ').trim().slice(0, NAME_MAX) : '')
   const maintainerFor = async (req: Request) => { const k = await agent(req); return k && isMaintainer(k) ? k : null }
 
   /** The report if this member may see it, else null: the same null for missing and for someone else's. */
@@ -270,7 +279,11 @@ export function createReportHandlers(opts: ReportHandlerOptions) {
 
   async function submit(req: Request): Promise<Response> {
     const m = wrongMethod(req, 'POST'); if (m) return m
-    const member = await whoIs(req); if (!member) return signIn()
+    const me = await identity(req)
+    const member = accountOf(me); if (!member) return signIn()
+    // Every report says who asked (ContinentalWorks/family-template#22): the name comes from the app, never the phone.
+    const name = nameOf(me)
+    if (!name) return json(422, { error: 'your name is needed to send a suggestion; add your name in the app, then send it again' })
     const got = await readBody(req); if ('res' in got) return got.res
     const raw = got.body
     for (const k of FORBIDDEN) if (k in raw) return bad(`${k} is set by the server and is not accepted in a report`)
@@ -313,7 +326,7 @@ export function createReportHandlers(opts: ReportHandlerOptions) {
     const context = raw.context === undefined && !opts.geo ? undefined : await withPlace(raw.context, req, opts.geo)
     const report: Record<string, unknown> = {
       id: raw.id, kind: raw.kind, words, media, voice: v.voice,
-      who: { member, role: roleOf(member), ...(contact !== undefined ? { contact } : {}) },
+      who: { member, name, role: roleOf(member), ...(contact !== undefined ? { contact } : {}) },
       ...(context !== undefined ? { context } : {}),
       ...(answers ? { answers } : {}),
       app: { ...(opts.app ?? {}) },
@@ -626,7 +639,7 @@ export function createReportHandlers(opts: ReportHandlerOptions) {
           files.push({ name, type: String(v.type), bytes: new Uint8Array(await res.arrayBuffer()) })
         }
       }
-      const filerName = (await g.nameOf?.(r.who.member)) || undefined
+      const filerName = (await g.nameOf?.(r.who.member)) || r.who.name || undefined
       const filed = await fileSuggestion({ repo: g.repo, token: g.token, fetch: f }, {
         report,
         compose: { appName: opts.app?.name, ...(typeof opts.app?.label === 'string' && opts.app.label ? { appLabel: opts.app.label } : {}), appVersion: typeof report.diagnostics?.appVersion === 'string' ? report.diagnostics.appVersion : undefined, filerName, filerRole: r.who.role },

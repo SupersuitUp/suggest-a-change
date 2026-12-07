@@ -17,16 +17,17 @@ function setup(extra: { limits?: Record<string, number>; tell?: (e: TellEvent) =
   const mem = makeMemoryStore()
   const h = createReportHandlers({
     store: mem.store,
-    identity: async (req) => { const u = req.headers.get('x-user'); return u ? { account: u } : null },
+    // A member's name is theirs as the app shows it: "Amy" for amy, unless a test sends x-name.
+    identity: async (req) => { const u = req.headers.get('x-user'); return u ? { account: u, name: req.headers.get('x-name') ?? `${u[0].toUpperCase()}${u.slice(1)}` } : null },
     agent: async (req) => req.headers.get('x-agent'),
     maintainers: ['mo', 'lee'],
     now: () => mem.now(),
     tellSubmitter: { none: 'these tests do not tell anyone' },
     ...extra,
   })
-  const call = (method: string, path: string, who: { user?: string; agent?: string } | null, body?: unknown) => new Request(`https://app.test${path}`, {
+  const call = (method: string, path: string, who: { user?: string; agent?: string; name?: string } | null, body?: unknown) => new Request(`https://app.test${path}`, {
     method,
-    headers: { ...(who?.user ? { 'x-user': who.user } : {}), ...(who?.agent ? { 'x-agent': who.agent } : {}), ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
+    headers: { ...(who?.user ? { 'x-user': who.user } : {}), ...(who?.name !== undefined ? { 'x-name': who.name } : {}), ...(who?.agent ? { 'x-agent': who.agent } : {}), ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   })
   const draft = (over: Record<string, unknown> = {}) => ({ id: rid(), kind: 'change', words: 'make the photos bigger', who: { member: 'x', role: 'maintainer' }, voice: [], media: [], where: { screen: 'Home', route: '/' }, diagnostics: {}, ...over })
@@ -94,9 +95,9 @@ describe('hosted report handlers', () => {
     expect((await h.one(call('GET', 'x', { user: 'ben' }), id)).status).toBe(404)
     // the role is the server's: a member who claims to be a maintainer is stored as a member, a maintainer as one
     const sneaky = await send('ben', { who: { member: 'mo', role: 'maintainer' } })
-    expect(mem.reports.get(sneaky.id)!.who).toEqual({ member: 'ben', role: 'member' })
+    expect(mem.reports.get(sneaky.id)!.who).toEqual({ member: 'ben', name: 'Ben', role: 'member' })
     const real = await send('mo', { who: { member: 'amy', role: 'member' } })
-    expect(mem.reports.get(real.id)!.who).toEqual({ member: 'mo', role: 'maintainer' })
+    expect(mem.reports.get(real.id)!.who).toEqual({ member: 'mo', name: 'Mo', role: 'maintainer' })
     // the agent routes are for a maintainer's Mac only
     expect((await h.agentList(call('GET', 'x', { agent: 'ben' }))).status).toBe(401)
     expect((await h.agentList(call('GET', 'x', { agent: 'mo' }))).status).toBe(200)
@@ -452,6 +453,31 @@ describe('submit and the existence of other members\' reports', () => {
     // but a member repeating their own stored report at the limit is still a repeat
     const own = await send('cat'); for (let i = 0; i < 19; i++) await send('cat')
     expect((await h.submit(call('POST', 'x', { user: 'cat' }, own.body))).status).toBe(200)
+  })
+
+  it('every report carries the sender\'s name from the app, and a sender with no name is refused (family-template#22)', async () => {
+    const { h, call, mem, send } = setup()
+    const { res, id } = await send('amy')
+    expect(res.status).toBe(200)
+    expect(mem.reports.get(id)!.who).toMatchObject({ member: 'amy', name: 'Amy', role: 'member' })
+    // One short line: spaces folded, ends trimmed, at most 60 characters.
+    const spaced = { id: rid(), kind: 'change', words: 'x', voice: [], media: [], where: {}, diagnostics: {} }
+    expect((await h.submit(call('POST', 'x', { user: 'ben', name: '  Ben \t  Okafor ' }, spaced))).status).toBe(200)
+    expect(mem.reports.get(spaced.id)!.who.name).toBe('Ben Okafor')
+    const long = { ...spaced, id: rid() }
+    await h.submit(call('POST', 'x', { user: 'ben', name: 'B'.repeat(100) }, long))
+    expect(mem.reports.get(long.id)!.who.name).toBe('B'.repeat(60))
+    // A name the phone sends is ignored: the name is the app's.
+    const forged = { ...spaced, id: rid(), who: { name: 'Someone Else', role: 'member' } }
+    await h.submit(call('POST', 'x', { user: 'ben' }, forged))
+    expect(mem.reports.get(forged.id)!.who.name).toBe('Ben')
+    for (const name of ['', '   ']) {
+      const none = { ...spaced, id: rid() }
+      const refused = await h.submit(call('POST', 'x', { user: 'cat', name }, none))
+      expect(refused.status).toBe(422)
+      expect(((await refused.json()) as { error: string }).error).toMatch(/your name is needed/)
+      expect(mem.reports.has(none.id)).toBe(false)
+    }
   })
 
   it('a double submit does not wipe the files already verified', async () => {
@@ -916,6 +942,8 @@ describe('filing straight from the app\'s server (the github option)', () => {
     expect(issues(g)[0].body).toMatchObject({ title: 'Make the photos bigger.', labels: ['enhancement', 'app:notes'] })
     expect(issues(g)[0].body.body).toContain(`Report ${id}.`)
     expect(issues(g)[0].body.body).not.toContain('amy') // never the member key
+    // With no nameOf, the issue names the sender by the name the report carries (family-template#22).
+    expect(issues(g)[0].body.body).toContain(`Amy (member), through Suggest a change in the Notes. Report ${id}.`)
     const last = t.mem.reports.get(id)!.timeline.at(-1)!
     expect(last).toMatchObject({ status: 'open', by: 'mac', issue: { repo: 'acme/app', number: 41, url: 'https://github.com/acme/app/issues/41' } })
     expect(heard.map((e) => e.status)).toEqual(['open'])
@@ -1005,7 +1033,7 @@ describe('context, a way to reach them, and roughly where they were', () => {
     // the phone says to share (it sends who.contact), and what it typed there is ignored
     const { id, res } = await send('amy', { who: { member: 'x', role: 'member', contact: { email: 'evil@example.com' } }, context: CONTEXT })
     expect(res.status).toBe(200)
-    expect(mem.reports.get(id)!.who).toEqual({ member: 'amy', role: 'member', contact: { email: 'pat@example.com', handle: '@pat' } })
+    expect(mem.reports.get(id)!.who).toEqual({ member: 'amy', name: 'Amy', role: 'member', contact: { email: 'pat@example.com', handle: '@pat' } })
     expect(mem.reports.get(id)!.context).toEqual(CONTEXT)
     const view = (await (await h.one(call('GET', 'x', { user: 'amy' }), id)).json()) as Record<string, unknown>
     expect(view.context).toEqual(CONTEXT)

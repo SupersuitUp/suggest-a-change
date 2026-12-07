@@ -25,7 +25,7 @@ const deps = (extra: Partial<RelayAppDeps> = {}): RelayAppDeps => ({
   owner: 'Mo or Lee', tell: (n) => { told.push(n) }, now: () => mem.now(), ...extra,
 })
 const report = (id: string, words = 'the button is small', extra: Partial<StoredReport> = {}): StoredReport => ({
-  id, kind: 'change', words, who: { member: 'member-1', role: 'member' }, media: [], voice: [], where: { screen: 'growth', route: '/growth' },
+  id, kind: 'change', words, who: { member: 'member-1', name: 'Amy', role: 'member' }, media: [], voice: [], where: { screen: 'growth', route: '/growth' },
   diagnostics: {}, timeline: [{ status: 'received', by: 'app', at: new Date(mem.now()).toISOString() }], receivedAt: new Date(mem.now()).toISOString(), ...extra,
 })
 const send = async (id: string, words?: string, extra?: Partial<StoredReport>) => { expect(await mem.store.put(report(id, words, extra))).toBe('created') }
@@ -108,7 +108,9 @@ describe('a suggestion becomes an issue with no Mac', () => {
     expect(sent.report).toMatchObject({ id: ID1, words: 'the button is small' })
     // Only the contract's fields: never the member's id, never the store's bookkeeping.
     expect(JSON.stringify(sent)).not.toContain('member-1')
-    expect(sent.report.who).toEqual({ role: 'member' })
+    // Who asked, by the name the app gave them (family-template#22): in the report and as the issue's filer.
+    expect(sent.report.who).toEqual({ role: 'member', name: 'Amy' })
+    expect(sent.filerName).toBe('Amy')
     for (const k of ['timeline', 'files', 'claims', 'receivedAt']) expect(sent.report).not.toHaveProperty(k)
     expect(await statuses(ID1)).toEqual(['received', 'open'])
     expect((await mem.store.get(ID1))!.timeline.at(-1)).toMatchObject({ issue: { repo: REPO, ...ISSUE } })
@@ -118,6 +120,17 @@ describe('a suggestion becomes an issue with no Mac', () => {
     expect(await relayPass(deps())).toEqual({})
     expect(filer.file).toHaveBeenCalledTimes(1)
     expect((await mem.store.listOpenFor('mo', { limit: 10 })).map((r) => r.id)).toEqual([ID1])
+  })
+
+  it('a report stored before names were required still files, with no name, and a role is the stored one', async () => {
+    await send(ID1, 'old one', { who: { member: 'member-1', role: 'member' } })
+    await send(ID2, 'from the owner', { who: { member: 'mo', name: '  Mo  ', role: 'maintainer' } })
+    await relayPass(deps())
+    const [old, owner] = filer.file.mock.calls.map((c) => c[0])
+    expect(old.report.who).toEqual({ role: 'member' })
+    expect(old).not.toHaveProperty('filerName')
+    expect(owner.report.who).toEqual({ role: 'maintainer', name: 'Mo' })
+    expect(owner.filerName).toBe('Mo')
   })
 
   it('sends a later follow-up onto the same issue, once, and never files the report again', async () => {

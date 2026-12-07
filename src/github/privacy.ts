@@ -88,6 +88,9 @@ export function privacyCatch(report: Readable, { people = [], secrets = [] }: Ca
     if (kind === 'email' && ownEmail && text.toLowerCase() === ownEmail) return
     if (kind === 'phone' && ownPhone && digits(text) === ownPhone) return
     if ((kind === 'email' || kind === 'phone') && field === 'who.contact.handle') return
+    // The filer's own name is theirs, never a third party: a person hit in filerName is not one, while a credential, an
+    // email or a phone there still is, and anyone's name anywhere else still is (ContinentalWorks/family-template#22).
+    if (kind === 'person' && field === 'filerName') return
     const k = `${field}\u0000${text}`
     if (seen.has(k)) return
     // A value already caught as a credential is not caught again as something smaller inside it.

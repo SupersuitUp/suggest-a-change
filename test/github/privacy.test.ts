@@ -107,6 +107,19 @@ describe('every string that reaches the issue, normalized first', () => {
   })
 })
 
+describe('the filer\'s own name (family-template#22)', () => {
+  it('is never a person hit in filerName, while the same name elsewhere is, and an email or a key in filerName still is', () => {
+    const people = [{ name: 'Dana Whitlock' }]
+    const own = report('fine', { filerName: 'Dana Whitlock' })
+    expect(privacyCatch(own, { people }).hits).toEqual([])
+    const elsewhere = report('ask Dana Whitlock', { filerName: 'Dana Whitlock' })
+    expect(privacyCatch(elsewhere, { people }).hits.map((h) => `${h.kind}:${h.field}`)).toEqual(['person:words'])
+    const key = 'AKIA' + 'IOSFODNN7EXAMPLE'
+    const bad = report('fine', { filerName: `sam@example.com ${key}` })
+    expect(privacyCatch(bad, { people }).hits.map((h) => `${h.kind}:${h.field}`).sort()).toEqual(['credential:filerName', 'email:filerName'])
+  })
+})
+
 describe('redact and mayFileAsIs', () => {
   it('replaces each hit with [removed], in its own field, everywhere it appears', () => {
     const r = report('mail a@b.co or a@b.co', { transcript: 'token=9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a', followUps: [{ words: 'a@b.co' }] })
