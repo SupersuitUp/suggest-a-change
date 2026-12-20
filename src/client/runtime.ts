@@ -11,7 +11,7 @@ import { contextOff, installContextListeners } from './context.ts'
 import { draftKey } from './drafts.ts'
 import { openStore, type Store } from './idb.ts'
 import { makeOutbox, type Op, type Sent } from './outbox.ts'
-import { makeReportSender, type Report } from './reports.ts'
+import { makeReportSender, type Report, type Summary } from './reports.ts'
 
 export type PartState = { state: 'waiting' | 'sending' | 'sent' | 'failed'; reason?: string }
 export type Outbox = ReturnType<typeof makeOutbox>
@@ -38,9 +38,16 @@ export interface Runtime {
   discardFollowUp(reportId: string, followId: string): Promise<void>
   /** The copy of a report that is still on this phone, with the app's refusal if there is one. */
   local(reportId: string): Promise<{ report: Report; error?: string } | undefined>
+  /** This person's suggestions, for the dot and the toast: one question to the app however many screens ask at once, or
+   *  within NEWS_FRESH_MS of each other. Null when the app did not answer, or when someone else is signed in by then;
+   *  a null is never kept, and a suggestion or reply that lands drops the kept answer. */
+  news(): Promise<Summary[] | null>
   /** Keeps the outbox moving (on reconnect and every 15 s) while something is mounted. */
   retain(): () => void
 }
+
+/** How long one answer about what moved serves every screen that asks: one screen with two entries, or a menu opened twice. */
+export const NEWS_FRESH_MS = 5_000
 
 const cache = new Map<string, Promise<Runtime>>()
 export const belongsTo = (o: Op, id: string) => o.body.reportId === id || (o.body.report as Report | undefined)?.id === id
@@ -80,7 +87,29 @@ async function build(first: Adapters, who: Identity): Promise<Runtime> {
   } })
   const reach = first.phone?.reach ?? { check: async () => typeof navigator === 'undefined' || navigator.onLine !== false, mark() {} }
 
+  let kept: { at: number; answer: Promise<Summary[] | null> } | null = null
+  function news(): Promise<Summary[] | null> {
+    if (kept && Date.now() - kept.at < NEWS_FRESH_MS) return kept.answer
+    const mine = { at: Date.now(), answer: ask() }
+    kept = mine
+    void mine.answer.then((rows) => { if (!rows && kept === mine) kept = null })
+    return mine.answer
+  }
+  async function ask(): Promise<Summary[] | null> {
+    try {
+      const rows = await rt.adapters.store.mine()
+      // Asked after the list: an answer that came back under another session is nobody's here.
+      const now = await rt.adapters.identity()
+      return now?.account === who.account ? rows : null
+    } catch { return null }
+  }
+
   async function send(op: Op): Promise<Sent> {
+    const r = await write(op)
+    if (r === 'done') kept = null
+    return r
+  }
+  async function write(op: Op): Promise<Sent> {
     // Confirm the account before every write: a report queued by one person is never sent under another's session.
     let now: Identity | null = null
     try { now = await rt.adapters.identity() } catch { now = null }
@@ -101,7 +130,7 @@ async function build(first: Adapters, who: Identity): Promise<Runtime> {
   let users = 0
   let stop = () => {}
   Object.assign(rt, {
-    store, outbox, who,
+    store, outbox, who, news,
     part: (id: string, file: string) => parts.get(`${id}\u0000${file}`) ?? { state: 'waiting' },
     onProgress(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn) } },
     drain: () => outbox.drain(),

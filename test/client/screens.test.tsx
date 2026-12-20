@@ -17,7 +17,7 @@ import { openStore } from '../../src/client/idb.ts'
 import type { Report, StoreAdapter, Summary } from '../../src/client/reports.ts'
 import { effectiveCeilings, receiptWords } from '../../src/client/words.ts'
 import { Receipt } from '../../src/client/receipt.tsx'
-import { getRuntime, refreshIdentity } from '../../src/client/runtime.ts'
+import { getRuntime, NEWS_FRESH_MS, refreshIdentity } from '../../src/client/runtime.ts'
 import { Toasts } from '../../src/client/toast.tsx'
 import { resetContext } from '../../src/client/context.ts'
 import { clearToasts } from '../../src/client/toast.tsx'
@@ -26,6 +26,14 @@ import { composeIssue, whatGoes } from '../../src/github/compose.ts'
 import { useState } from 'react'
 
 afterEach(() => { cleanup(); clearToasts(); vi.restoreAllMocks() })
+
+// Entries that mount within a few seconds share one answer about what moved (#9), so a test whose person comes back
+// later moves the clock on past it.
+function later() {
+  const now = Date.now() + NEWS_FRESH_MS
+  const real = performance.now()
+  vi.spyOn(Date, 'now').mockImplementation(() => now + (performance.now() - real))
+}
 
 let n = 0
 const SAM: Identity = { account: 'sam', role: 'member' }
@@ -1418,6 +1426,7 @@ describe('the person hears that their suggestion moved', () => {
     expect(document.querySelector('[data-sac-moved]')).toBeNull()
     expect(document.querySelector('.sac-toast')).toBeNull()
     r.unmount()
+    later()
   }
 
   it('a move to live shows a dot on the entry and one toast in the module words; an old report taking the release shows nothing', async () => {
@@ -1504,6 +1513,7 @@ describe('when the entry sits in a menu', () => {
     await waitFor(async () => expect(await t.db.get('kv', seenKey(t.adapters.words.app))).toBeTruthy())
     r.unmount()
     clearToasts()
+    later()
   }
   function Menu({ adapters }: { adapters: Adapters }) {
     const [opens, setOpens] = useState(0)
@@ -1539,14 +1549,14 @@ describe('when the entry sits in a menu', () => {
     await waitFor(() => expect(document.querySelectorAll('.sac-toast')).toHaveLength(1))
     clearToasts()
     for (let i = 0; i < 3; i++) {
-      const before = asked
       fireEvent.click(screen.getByRole('button', { name: /More/ }))
-      await waitFor(() => expect(asked).toBeGreaterThan(before))
       await waitFor(() => expect(document.querySelector('[data-suggest-entry] [data-sac-moved]')).toBeTruthy())
       fireEvent.click(screen.getByRole('button', { name: /More/ }))
     }
     await new Promise((r) => setTimeout(r, 30))
     expect(document.querySelector('.sac-toast')).toBeNull()
+    // The root, the trigger and every open inside a few seconds share one question to the app (#9).
+    expect(asked).toBe(1)
   })
 
   it('the menu trigger carries the dot while the menu is closed, and it clears when the report is opened', async () => {
@@ -1566,5 +1576,76 @@ describe('when the entry sits in a menu', () => {
     const t = await setup()
     const { container } = render(<SuggestDot adapters={t.adapters} moved={0} />)
     expect(container.innerHTML).toBe('')
+  })
+})
+
+// #9: a screen holding an entry, the menu's trigger and the root's news asked the app for the same list three times.
+describe('entries that mount together ask the app once', () => {
+  const KEY = (app: string) => `sac:${app}:sam#view:seen`
+  function Count({ adapters, name }: { adapters: Adapters; name: string }) {
+    return <span data-count={name}>{useSuggestNews(adapters).moved}</span>
+  }
+  const counts = () => [...document.querySelectorAll('[data-count]')].map((e) => e.textContent)
+  const screenful = (a: Adapters) => <><SuggestEntry adapters={a} onOpen={() => {}} /><Count adapters={a} name="one" /><Count adapters={a} name="two" /></>
+  const seenOnce = async (t: Awaited<ReturnType<typeof setup>>, id: string, status: string) => {
+    await t.db.put('kv', KEY(t.adapters.words.app), { [id]: status })
+  }
+
+  it('an entry and two readers share one list, and each shows the dot', async () => {
+    let asked = 0
+    const t = await setup({}, SAM, { mine: async () => { asked++; return [{ id: 'a', status: 'live', at: 1 }] } })
+    await seenOnce(t, 'a', 'received')
+    render(screenful(t.adapters))
+    await waitFor(() => expect(counts()).toEqual(['1', '1']))
+    await waitFor(() => expect(document.querySelector('[data-suggest-entry] [data-sac-moved]')).toBeTruthy())
+    expect(asked).toBe(1)
+  })
+
+  it('an answer that failed is never kept: the next screen asks again', async () => {
+    let asked = 0
+    const t = await setup({}, SAM, { mine: async () => { if (++asked === 1) throw new Error('offline'); return [{ id: 'a', status: 'live', at: 1 }] } })
+    await seenOnce(t, 'a', 'received')
+    const first = render(<Count adapters={t.adapters} name="one" />)
+    await waitFor(() => expect(asked).toBe(1))
+    await act(async () => {})
+    first.unmount()
+    render(<Count adapters={t.adapters} name="one" />)
+    await waitFor(() => expect(counts()).toEqual(['1']))
+    expect(asked).toBe(2)
+  })
+
+  it('a suggestion that lands, and a reply that lands, each drop the kept answer', async () => {
+    let asked = 0
+    const t = await setup({}, SAM, { mine: async () => { asked++; return [] } })
+    const rt = await getRuntime(t.adapters, SAM)
+    const draft = draftKey({ app: t.adapters.words.app, account: 'sam' })
+    await rt.news(); await rt.news()
+    expect(asked).toBe(1)
+    await rt.outbox.enqueue({ id: 'op-1', kind: 'report', body: { report: { id: 'r-1' }, draft }, at: 1 })
+    await rt.drain()
+    expect(t.submitted).toHaveLength(1)
+    await rt.news(); await rt.news()
+    expect(asked).toBe(2)
+    await rt.outbox.enqueue({ id: 'op-2', kind: 'followUp', body: { reportId: 'r-1', words: 'more', followId: 'f-1', draft }, at: 2 })
+    await rt.drain()
+    await rt.news()
+    expect(asked).toBe(3)
+    later()
+    await rt.news()
+    expect(asked).toBe(4)
+  })
+
+  it('an account never reads another account\'s answer, nor one that came back after the session changed', async () => {
+    let who: Identity = SAM
+    const asked: string[] = []
+    const t = await setup({ identity: async () => who }, SAM, { mine: async () => { asked.push(who.account); return [{ id: who.account, status: 'live' }] } })
+    const sam = await getRuntime(t.adapters, SAM)
+    expect((await sam.news())!.map((r) => r.id)).toEqual(['sam'])
+    who = JO
+    const jo = await getRuntime(t.adapters, JO)
+    expect((await jo.news())!.map((r) => r.id)).toEqual(['jo'])
+    expect(asked).toEqual(['sam', 'jo'])
+    later()
+    expect(await sam.news()).toBeNull()
   })
 })

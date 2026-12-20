@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Entries on one screen ask the app for the list once** (#9). Every `<SuggestEntry>`, `<SuggestNews>` and `useSuggestNews` called the adapter's `mine()` and `identity()` for itself when it mounted, so a screen with a menu trigger, an entry and the root's news sent the same request three times. They now share one answer for five seconds, per app and account. A failed answer is never kept, a suggestion or reply that lands drops the kept one, and the account is still checked after the list arrives. My suggestions and the detail view ask as before. Nothing for a host to change.
+
 ## 0.6.1 (2026-12-07)
 
 The 0.6.0 tag never published: its release check refused a comment. 0.6.1 is the same change.

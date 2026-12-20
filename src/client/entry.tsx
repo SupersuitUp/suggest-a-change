@@ -19,7 +19,8 @@ export function KeepSending({ adapters }: { adapters: Adapters }) {
   return null
 }
 
-// THE NEWS: once per mount, asks the app for this person's reports and compares each with what they last opened. A move
+// THE NEWS: once per mount, asks for this person's reports (entries that mount together share one question to the app,
+// runtime.ts `news`) and compares each with what they last opened. A move
 // since then is counted (the dot), and the newest one the last page load had not already seen gets the page load's one toast, whichever of the entry or a
 // root-mounted SuggestNews asks first (the guard is per page load and account, in seen.ts). Opening a report anywhere
 // recounts. `toasted` says this mount showed the toast, so a standalone entry knows to draw a toast host for it.
@@ -40,10 +41,8 @@ function useNews(adapters: Adapters, rt: Runtime | null): { moved: number; toast
       return m
     }
     void (async () => {
-      try { rows = await adapters.store.mine() } catch { rows = null }
-      let now: { account: string } | null = null
-      try { now = await adapters.identity() } catch { now = null }
-      if (!live || !rows || !now || now.account !== rt.who.account) return
+      rows = await rt.news()
+      if (!live || !rows) return
       const m = await count()
       if (!live || !m) return
       // Only a move the last page load had not already seen is toasted; an older one keeps just the dot.
@@ -63,7 +62,7 @@ function useNews(adapters: Adapters, rt: Runtime | null): { moved: number; toast
 }
 
 /** For a host that shows the entry where it is not always visible (inside a menu): call this where the menu's trigger is
- *  drawn. It asks the app once per mount and returns how many of this person's suggestions moved since they last opened
+ *  drawn. It asks the app when it mounts (one question for every entry and hook that mounts within a few seconds) and returns how many of this person's suggestions moved since they last opened
  *  them (draw `<SuggestDot>` with it). The page load's one toast is shown by whichever of this, `<SuggestNews>` or the
  *  entry asks first; a host using only this hook must also render `<Toasts />` somewhere always mounted. */
 export function useSuggestNews(adapters: Adapters): { moved: number } {
