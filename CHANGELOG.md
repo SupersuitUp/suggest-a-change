@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.0 (2026-12-24)
+
+- **Sending is one sheet that changes in place.** After Send, the sheet used to show a line, a row of byte counts for each file and a second Close beside Done. It now reads "Sending your suggestion", shows the words and the pictures, and says they are kept on the phone until they arrive. When they have arrived, the same sheet reads "Got it", with Done. A file that failed is named with one Try again. New words in `Strings`: `sendingTitle`, `sendingLine`, `gotItTitle`, `gotItLine`, `onMacTitle`, `notSentTitle`, `openMine`. `<SuggestSheet>` takes an optional `onMine`: with it, the arrived sheet offers "Open My suggestions".
+
 ## 0.6.2 (2026-12-20)
 
 - **Entries on one screen ask the app for the list once** (#9). Every `<SuggestEntry>`, `<SuggestNews>` and `useSuggestNews` called the adapter's `mine()` and `identity()` for itself when it mounted, so a screen with a menu trigger, an entry and the root's news sent the same request three times. They now share one answer for five seconds, per app and account. A failed answer is never kept, a suggestion or reply that lands drops the kept one, and the account is still checked after the list arrives. My suggestions and the detail view ask as before. Nothing for a host to change.

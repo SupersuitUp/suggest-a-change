@@ -53,6 +53,16 @@ export interface Strings {
   send: string
   sendHint: string
   sending: string
+  /** The sheet after Send, while the report is still on the phone: its title and the line under it. */
+  sendingTitle: string
+  sendingLine: string
+  /** The same sheet once the report has arrived. */
+  gotItTitle: string
+  gotItLine: string
+  onMacTitle: string
+  /** The same sheet when the report was refused; the reason and Try again are under it. */
+  notSentTitle: string
+  openMine: string
   retry: string
   discard: string
   done: string
@@ -169,6 +179,13 @@ export const DEFAULT_STRINGS: Strings = {
   send: 'Send',
   sendHint: 'Type, say or show something first.',
   sending: 'Sending',
+  sendingTitle: 'Sending your suggestion',
+  sendingLine: 'It is kept on this phone until it arrives.',
+  gotItTitle: 'Got it',
+  gotItLine: 'You can follow it in My suggestions.',
+  onMacTitle: 'On your Mac',
+  notSentTitle: 'It did not send',
+  openMine: 'Open My suggestions',
   retry: 'Try again',
   discard: 'Discard',
   done: 'Done',

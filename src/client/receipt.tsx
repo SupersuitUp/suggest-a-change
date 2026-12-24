@@ -21,17 +21,23 @@ export async function receiptState(rt: Runtime, adapters: Pick<Adapters, 'lands'
   return { state: 'on-phone', ...(refused ? { refused } : {}) }
 }
 
-export function Receipt({ adapters, reportId, onLine, quiet }: { adapters: Adapters; reportId: string; /** Told the line whenever it changes (a host's own live region). */ onLine?(line: string): void; /** The line is announced elsewhere, so this one is not a live region. */ quiet?: boolean }) {
-  const { rt } = useRuntime(adapters)
-  const tick = useTick(rt)
-  const S = stringsFor(adapters.words)
+/** The receipt's state for a report, read again whenever the outbox moves; null until the first read. */
+export function useReceipt(rt: Runtime | null | undefined, adapters: Pick<Adapters, 'lands'>, reportId: string | null) {
+  const tick = useTick(rt ?? null)
   const [now, setNow] = useState<{ state: ReceiptState | 'unknown'; refused?: string } | null>(null)
   useEffect(() => {
-    if (!rt) return
+    if (!rt || !reportId) return
     let live = true
     void receiptState(rt, adapters, reportId).then((s) => { if (live) setNow(s) })
     return () => { live = false }
   }, [rt, tick, reportId, adapters.lands])
+  return now
+}
+
+export function Receipt({ adapters, reportId, onLine, quiet }: { adapters: Adapters; reportId: string; /** Told the line whenever it changes (a host's own live region). */ onLine?(line: string): void; /** The line is announced elsewhere, so this one is not a live region. */ quiet?: boolean }) {
+  const { rt } = useRuntime(adapters)
+  const S = stringsFor(adapters.words)
+  const now = useReceipt(rt, adapters, reportId)
   const line = !now || now.state === 'unknown' ? '' : receiptWords(now.state, adapters.words)
   useEffect(() => { if (line) onLine?.(line) }, [line])
   if (now?.state === 'unknown') return null

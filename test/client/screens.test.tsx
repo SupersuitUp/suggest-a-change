@@ -777,7 +777,34 @@ describe('the sheet', () => {
     expect((submitted[0].voice as { file: string }[]).map((v) => v.file)).toEqual(['voice-2.webm', 'voice-3.webm', 'voice-4.webm'])
   })
 
-  it('shows progress for each attachment while sending, and a retry when one fails', async () => {
+  it('one sheet from Send to Got it: the words and the picture are shown being sent, and it changes in the same place', async () => {
+    let release: (v: 'done') => void = () => {}
+    const gate = new Promise<'done'>((res) => { release = res })
+    const url = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:shot')
+    const { adapters } = await setup({}, SAM, { submit: () => gate })
+    const onMine = vi.fn(), onClose = vi.fn()
+    render(<SuggestSheet adapters={adapters} where={where} onClose={onClose} onMine={onMine} />)
+    fireEvent.change(await screen.findByLabelText('Your suggestion'), { target: { value: 'bigger photos please' } })
+    fireEvent.change(images(), { target: { files: [png('shot.png', 10)] } })
+    await screen.findByText('shot.png, 10 B')
+    fireEvent.click(sendButton())
+    const dialog = await screen.findByRole('dialog', { name: 'Sending your suggestion' })
+    expect(dialog.textContent).toContain('It is kept on this phone until it arrives.')
+    expect(dialog.textContent).toContain('bigger photos please')
+    expect(dialog.querySelector('img')?.getAttribute('src')).toBe('blob:shot')
+    expect(dialog.querySelector('[data-attachment-state]')).toBeNull() // a file on its way is no row of its own
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Close'])
+    release('done')
+    expect(await screen.findByRole('dialog', { name: 'Got it' })).toBe(dialog)
+    expect(dialog.textContent).toContain('bigger photos please')
+    expect(dialog.querySelector('[role="progressbar"]')).toBeNull()
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Done', 'Open My suggestions'])
+    fireEvent.click(screen.getByRole('button', { name: 'Open My suggestions' }))
+    expect(onMine).toHaveBeenCalledTimes(1)
+    url.mockRestore()
+  })
+
+  it('a file that fails is named with Try again, and the sheet then says Got it', async () => {
     let fail = true
     const { adapters, submitted } = await setup({}, SAM, { uploadPart: async () => (fail ? { refused: 'storage is full' } : 'done') })
     await sheet(adapters)
@@ -788,8 +815,8 @@ describe('the sheet', () => {
     expect(submitted).toHaveLength(1)
     fail = false
     fireEvent.click(screen.getAllByRole('button', { name: 'Try again' })[0])
-    await screen.findByText('Sent')
     expect((await screen.findAllByText(/Got it/)).length).toBeGreaterThan(0)
+    expect(document.querySelector('[data-attachment-state]')).toBeNull()
   })
 
   it('keeps the words as they are typed and puts them back on the next open', async () => {
