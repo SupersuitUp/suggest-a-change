@@ -16,10 +16,10 @@ import { DefaultField } from './default-field.tsx'
 import { draftKey, loadDraft, saveDraft } from './drafts.ts'
 import { recoverTakes } from './recorder.ts'
 import { queueReport, type PartRef } from './reports.ts'
-import { Receipt } from './receipt.tsx'
+import { useReceipt } from './receipt.tsx'
 import { useRuntime, useTick } from './runtime.ts'
 import { toast, Toasts } from './toast.tsx'
-import { effectiveCeilings, lengthWords, phoneType, screenSize, sizeWords, stringsFor } from './words.ts'
+import { effectiveCeilings, lengthWords, phoneType, receiptWords, screenSize, sizeWords, stringsFor } from './words.ts'
 
 export interface SheetInitial { kind?: Kind; happened?: string }
 /** `heard` is the host's preview of the words (adapters.hear), kept so a reopened draft still shows it. Never sent. */
@@ -71,7 +71,10 @@ const extOf = (type: string, name: string) => {
   return (type ?? '').split('/')[1]?.split(';')[0] || 'bin'
 }
 
-export function SuggestSheet({ adapters, where, onClose, initial }: { adapters: Adapters; where: { screen: string; route: string }; onClose?: () => void; initial?: SheetInitial }) {
+/** What the sheet shows of a report it has just sent. */
+type SentView = { id: string; said: string; thumbs: string[]; files: { file: string; name: string; bytes: number }[] }
+
+export function SuggestSheet({ adapters, where, onClose, onMine, initial }: { adapters: Adapters; where: { screen: string; route: string }; onClose?: () => void; /** Opens the app's My suggestions; with it, the sheet offers it once a report has arrived. */ onMine?: () => void; initial?: SheetInitial }) {
   const S = stringsFor(adapters.words)
   const Field: React.ComponentType<FieldProps> = adapters.Field ?? DefaultField
   const ceilings = useMemo(() => effectiveCeilings(adapters.limits), [adapters.limits])
@@ -89,7 +92,8 @@ export function SuggestSheet({ adapters, where, onClose, initial }: { adapters: 
   const [media, setMedia] = useState<Media[]>([])
   const [error, setError] = useState('')
   const [announce, setAnnounce] = useState('')
-  const [sent, setSent] = useState<{ id: string; files: { file: string; name: string; bytes: number }[] } | null>(null)
+  const [sent, setSent] = useState<SentView | null>(null)
+  const receipt = useReceipt(rt, adapters, sent?.id ?? null)
   const [loaded, setLoaded] = useState(false)
   const [dest, setDest] = useState<SheetDestination | null>(null)
   // Everything shared so it can be fixed, each with why; all on by default, any one can be left out (`choice`).
@@ -402,11 +406,23 @@ export function SuggestSheet({ adapters, where, onClose, initial }: { adapters: 
       ...media.map((m) => ({ file: m.file, part: 0, blob: m.key })),
     ]
     await queueReport({ store: rt.store, outbox: rt.outbox, report, parts: partRefs, draft: key, ...(adapters.phone?.now ? { now: adapters.phone.now } : {}) })
+    // The outbox drops a picture's bytes once it is sent, so the small pictures the sheet shows are taken first.
+    const thumbs: string[] = []
+    for (const m of media.filter((x) => x.type.startsWith('image/')).slice(0, 3)) {
+      const blob = await rt.store.get<Blob>('blobs', m.key)
+      if (blob && typeof URL.createObjectURL === 'function') try { thumbs.push(URL.createObjectURL(blob)) } catch { /* the words alone are shown */ }
+    }
+    const said = words.trim() || voice.map((v) => { const h = heard[v.key]; return h?.state === 'heard' ? h.text : '' }).filter(Boolean).join(' ')
     for (const v of voice) await rt.store.del('kv', metaKey(v.key))
     for (const m of media) await rt.store.del('kv', metaKey(m.key))
-    setSent({ id: report.id, files: [...voice.map((v, i) => ({ file: v.file, name: S.voiceNote(i + 1, lengthWords(v.ms)), bytes: 0 })), ...media.map((m) => ({ file: m.file, name: m.name, bytes: m.bytes }))] })
+    setSent({ id: report.id, said, thumbs, files: [...voice.map((v, i) => ({ file: v.file, name: S.voiceNote(i + 1, lengthWords(v.ms)), bytes: 0 })), ...media.map((m) => ({ file: m.file, name: m.name, bytes: m.bytes }))] })
     void rt.drain()
   }
+
+  useEffect(() => () => { for (const u of sent?.thumbs ?? []) URL.revokeObjectURL?.(u) }, [sent])
+  // The receipt's line is read out as it changes; the sheet shows it as its title.
+  const line = !receipt || receipt.state === 'unknown' ? '' : receiptWords(receipt.state, adapters.words)
+  useEffect(() => { if (line) setAnnounce(line) }, [line])
 
   // The unmounted Send button takes focus with it: the receipt takes it instead.
   useEffect(() => { if (sent) box.current?.querySelector<HTMLElement>('[data-receipt]')?.focus() }, [sent])
@@ -429,6 +445,11 @@ export function SuggestSheet({ adapters, where, onClose, initial }: { adapters: 
     return <span className="sac-muted sac-heard" data-sac-heard={h.state}>{h.state === 'hearing' ? S.hearingIt : S.heardLater}</span>
   }
 
+  // ONE SHEET FROM SEND TO GOT IT (supersuit-dev#8020): the sheet that took the words shows them being sent, then changes in
+  // place once they have arrived. A file that failed is named with Try again; one on its way needs no row of its own.
+  const arrived = receipt?.state === 'received' || receipt?.state === 'on-mac'
+  const failed = sent && rt ? sent.files.map((f) => ({ f, p: rt.part(sent.id, f.file) })).filter((x) => x.p.state === 'failed') : []
+
   const kinds: { id: Kind; label: string }[] = [
     { id: 'change', label: S.kindChange },
     { id: 'broken', label: S.kindBroken },
@@ -439,31 +460,36 @@ export function SuggestSheet({ adapters, where, onClose, initial }: { adapters: 
     <div className="sac-backdrop" data-suggest-sheet="">
       <div ref={box} className="sac-sheet" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
         <header className="sac-header">
-          <h2 id={titleId} className="sac-title">{S.sheetTitle}</h2>
-          {onClose ? <button type="button" className="sac-button sac-close" onClick={onClose}>{S.close}</button> : null}
+          <h2 id={titleId} className="sac-title">{!sent ? S.sheetTitle : arrived ? <><span className="sac-ok" aria-hidden="true" />{receipt?.state === 'on-mac' ? S.onMacTitle : S.gotItTitle}</> : receipt?.refused ? S.notSentTitle : S.sendingTitle}</h2>
+          {onClose && !sent ? <button type="button" className="sac-button sac-close" onClick={onClose}>{S.close}</button> : null}
         </header>
         <div className="sac-sr" data-sac-live="" role="status" aria-live="polite" aria-atomic="true">{announce}</div>
         {who === undefined ? <p>{S.loading}</p> : who === null ? <p role="alert">{S.signedOut}</p> : !rt ? <p>{S.loading}</p> : sent ? (
-          <div className="sac-sent">
-            <Receipt adapters={adapters} reportId={sent.id} quiet onLine={setAnnounce} />
-            {sent.files.length ? (
+          <div className="sac-sent" data-sac-arrived={arrived ? '' : undefined}>
+            <div className="sac-receipt" data-receipt={receipt?.state ?? 'pending'} tabIndex={-1}>
+              {arrived ? (receipt?.state === 'on-mac' ? null : <p className="sac-receipt-line">{S.gotItLine}</p>)
+                : receipt?.refused ? <p role="alert" className="sac-error">{receipt.refused}</p>
+                  : <><p className="sac-receipt-line">{S.sendingLine}</p><div className="sac-track" role="progressbar" aria-label={S.sendingTitle}><i /></div></>}
+            </div>
+            <div className="sac-said">
+              {sent.thumbs.map((u) => <img key={u} className="sac-thumb" src={u} alt="" />)}
+              <p>{sent.said || sent.files.map((f) => f.name).join(', ')}</p>
+            </div>
+            {failed.length ? (
               <ul className="sac-list" aria-label={S.attachmentsLabel}>
-                {sent.files.map((f) => {
-                  const p = rt.part(sent.id, f.file)
-                  return (
-                    <li key={f.file} className="sac-item" data-attachment-state={p.state}>
-                      <span className="sac-item-name">{f.name}{f.bytes ? `, ${sizeWords(f.bytes)}` : ''}</span>
-                      <span className="sac-item-state">
-                        {p.state === 'sending' ? <progress aria-label={`${S.sending} ${f.name}`} /> : null}
-                        {p.state === 'waiting' ? S.waitingToSend : p.state === 'sending' ? S.sending : p.state === 'sent' ? S.sentWord : S.didNotSend(p.reason ?? '')}
-                      </span>
-                      {p.state === 'failed' ? <button type="button" className="sac-button" onClick={() => void rt.retry(sent.id)}>{S.retry}</button> : null}
-                    </li>
-                  )
-                })}
+                {failed.map(({ f, p }) => (
+                  <li key={f.file} className="sac-item" data-attachment-state={p.state}>
+                    <span className="sac-item-name">{f.name}{f.bytes ? `, ${sizeWords(f.bytes)}` : ''}</span>
+                    <span className="sac-item-state">{S.didNotSend(p.reason ?? '')}</span>
+                  </li>
+                ))}
               </ul>
             ) : null}
-            {onClose ? <button type="button" className="sac-button sac-primary" onClick={onClose}>{S.done}</button> : null}
+            <div className="sac-acts">
+              {!arrived && (receipt?.refused || failed.length) ? <button type="button" className="sac-button sac-primary" onClick={() => void rt.retry(sent.id)}>{S.retry}</button> : null}
+              {onClose ? <button type="button" className={`sac-button${arrived ? ' sac-primary' : ''}`} onClick={onClose}>{arrived ? S.done : S.close}</button> : null}
+              {arrived && onMine ? <button type="button" className="sac-button" onClick={onMine}>{S.openMine}</button> : null}
+            </div>
           </div>
         ) : (
           <form className="sac-form" onSubmit={(e) => { e.preventDefault(); void send() }}>

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0 (2026-12-24)
+
+- **Sending is one sheet that changes in place.** After Send, the sheet used to show a line, a row of byte counts for each file and a second Close beside Done. It now reads "Sending your suggestion", shows the words and the pictures, and says they are kept on the phone until they arrive. When they have arrived, the same sheet reads "Got it", with Done. A file that failed is named with one Try again. New words in `Strings`: `sendingTitle`, `sendingLine`, `gotItTitle`, `gotItLine`, `onMacTitle`, `notSentTitle`, `openMine`. `<SuggestSheet>` takes an optional `onMine`: with it, the arrived sheet offers "Open My suggestions".
+- **My suggestions shows what is still open.** The owner, 2026-12-03: "what are the ones that are still open that haven't been fixed yet. For the ones that have been already fixed, that should be in a different like extra click". Done and not-planned reports wait behind one button, "Fixed or closed (N)", which says New when one of them moved; "Still open (N)" goes back. With nothing open the list says "Nothing you sent is still open."
+- **A page at a time.** Each list draws 50 rows (`pageSize` on `MySuggestions` changes it) and a "Show N more" under them, so a history of nearly two thousand reports opens at once.
+- **Each card names its issue once, inside it.** The list no longer draws an "Issue #N" link under each card, which repeated the card's own "Filed as issue #N". A closed card names its number in its meaning line ("Closed as completed, issue #6"); the link to the issue is on the detail screen. New words: `withIssue`, `showMore`, `closedToggle`, `openToggle`, `mineNoneOpen`, `mineNoneClosed`.
+- These three were in the copy Supertools carried since 2026-12-03 as its own 0.4.2, and never reached this repo's main until now.
+
 ## 0.6.2 (2026-12-20)
 
 - **Entries on one screen ask the app for the list once** (#9). Every `<SuggestEntry>`, `<SuggestNews>` and `useSuggestNews` called the adapter's `mine()` and `identity()` for itself when it mounted, so a screen with a menu trigger, an entry and the root's news sent the same request three times. They now share one answer for five seconds, per app and account. A failed answer is never kept, a suggestion or reply that lands drops the kept one, and the account is still checked after the list arrives. My suggestions and the detail view ask as before. Nothing for a host to change.

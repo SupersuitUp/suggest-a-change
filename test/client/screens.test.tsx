@@ -777,7 +777,34 @@ describe('the sheet', () => {
     expect((submitted[0].voice as { file: string }[]).map((v) => v.file)).toEqual(['voice-2.webm', 'voice-3.webm', 'voice-4.webm'])
   })
 
-  it('shows progress for each attachment while sending, and a retry when one fails', async () => {
+  it('one sheet from Send to Got it: the words and the picture are shown being sent, and it changes in the same place', async () => {
+    let release: (v: 'done') => void = () => {}
+    const gate = new Promise<'done'>((res) => { release = res })
+    const url = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:shot')
+    const { adapters } = await setup({}, SAM, { submit: () => gate })
+    const onMine = vi.fn(), onClose = vi.fn()
+    render(<SuggestSheet adapters={adapters} where={where} onClose={onClose} onMine={onMine} />)
+    fireEvent.change(await screen.findByLabelText('Your suggestion'), { target: { value: 'bigger photos please' } })
+    fireEvent.change(images(), { target: { files: [png('shot.png', 10)] } })
+    await screen.findByText('shot.png, 10 B')
+    fireEvent.click(sendButton())
+    const dialog = await screen.findByRole('dialog', { name: 'Sending your suggestion' })
+    expect(dialog.textContent).toContain('It is kept on this phone until it arrives.')
+    expect(dialog.textContent).toContain('bigger photos please')
+    expect(dialog.querySelector('img')?.getAttribute('src')).toBe('blob:shot')
+    expect(dialog.querySelector('[data-attachment-state]')).toBeNull() // a file on its way is no row of its own
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Close'])
+    release('done')
+    expect(await screen.findByRole('dialog', { name: 'Got it' })).toBe(dialog)
+    expect(dialog.textContent).toContain('bigger photos please')
+    expect(dialog.querySelector('[role="progressbar"]')).toBeNull()
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Done', 'Open My suggestions'])
+    fireEvent.click(screen.getByRole('button', { name: 'Open My suggestions' }))
+    expect(onMine).toHaveBeenCalledTimes(1)
+    url.mockRestore()
+  })
+
+  it('a file that fails is named with Try again, and the sheet then says Got it', async () => {
     let fail = true
     const { adapters, submitted } = await setup({}, SAM, { uploadPart: async () => (fail ? { refused: 'storage is full' } : 'done') })
     await sheet(adapters)
@@ -788,8 +815,8 @@ describe('the sheet', () => {
     expect(submitted).toHaveLength(1)
     fail = false
     fireEvent.click(screen.getAllByRole('button', { name: 'Try again' })[0])
-    await screen.findByText('Sent')
     expect((await screen.findAllByText(/Got it/)).length).toBeGreaterThan(0)
+    expect(document.querySelector('[data-attachment-state]')).toBeNull()
   })
 
   it('keeps the words as they are typed and puts them back on the next open', async () => {
@@ -886,7 +913,14 @@ describe('My suggestions and the detail view', () => {
     const { adapters } = await setup({}, SAM, { mine: async () => rows })
     render(<MySuggestions adapters={adapters} />)
     await screen.findAllByRole('button')
+    // the closed ones are one tap away (2026-12-03): each status is read in the list it lives in
+    const inView = (status: string) => {
+      const closed = ['done', 'not-planned'].includes(status)
+      const toggle = document.querySelector(closed ? '[data-show-closed]' : '[data-show-open]') as HTMLElement | null
+      if (toggle) fireEvent.click(toggle)
+    }
     for (const [status, word, meaning] of DESIGN_TABLE) {
+      inView(status)
       const row = document.querySelector(`[data-status="${status}"]`) as HTMLElement
       expect(row, status).toBeTruthy()
       expect(within(row).getByText(word)).toBeTruthy()
@@ -898,25 +932,86 @@ describe('My suggestions and the detail view', () => {
     const { adapters } = await setup({}, SAM, { mine: async () => [{ id: 'a', status: 'live', at: 2 }, { id: 'b', status: 'with-freeda', at: 1 }, { id: 'c', status: 'not-now', at: 0 }] })
     render(<MySuggestions adapters={adapters} />)
     await screen.findAllByRole('button')
-    expect([...document.querySelectorAll('.sac-row')].map((r) => [r.getAttribute('data-status'), r.querySelector('.sac-row-status')!.textContent])).toEqual([['done', 'Done'], ['received', 'Received'], ['not-planned', 'Not planned']])
+    const drawn = () => [...document.querySelectorAll('.sac-row')].map((r) => [r.getAttribute('data-status'), r.querySelector('.sac-row-status')!.textContent])
+    expect(drawn()).toEqual([['received', 'Received']])
+    fireEvent.click(screen.getByRole('button', { name: 'Fixed or closed (2)' }))
+    expect(drawn()).toEqual([['done', 'Done'], ['not-planned', 'Not planned']])
   })
 
-  it('a row and the detail link to the issue it became, by number', async () => {
-    const { adapters } = await setup({}, SAM, { mine: async () => [{ id: 'r-20261012120000-abcdef', status: 'open', at: 1, issue: ISSUE }], one: async (id) => ({ id, status: 'open', words: 'w', issue: ISSUE }) })
+  // A ROW SAYS ITS ISSUE ONCE, INSIDE THE CARD (2026-12-03: every card was followed by a stray "Issue #N" link outside it that
+  // repeated the card's own "Filed as issue #N"). The number is in the card in every state; the link is on the detail.
+  it('a row names the issue it became once, inside the card, and the detail links to it', async () => {
+    const { adapters } = await setup({}, SAM, { mine: async () => [
+      { id: 'r-20261012120000-abcdef', status: 'open', at: 2, issue: ISSUE },
+      { id: 'r-20261012110000-abcdef', status: 'done', at: 1, issue: { ...ISSUE, number: 6, url: ISSUE.url.replace(/7$/, '6') } },
+    ], one: async (id) => ({ id, status: 'open', words: 'w', issue: ISSUE }) })
     const { unmount } = render(<MySuggestions adapters={adapters} />)
-    const link = await screen.findByRole('link', { name: 'Issue #7' })
-    expect(link.getAttribute('href')).toBe(ISSUE.url)
-    expect(screen.getByText('Filed as issue #7')).toBeTruthy()
+    await screen.findByText('Filed as issue #7')
+    expect(screen.queryByRole('link')).toBeNull()
+    expect(screen.queryByText('Issue #7')).toBeNull()
+    // a closed one says its number too, inside its card
+    fireEvent.click(screen.getByRole('button', { name: 'Fixed or closed (1)' }))
+    const done = document.querySelector('[data-status="done"]') as HTMLElement
+    expect(within(done).getByText('Closed as completed, issue #6')).toBeTruthy()
+    expect(done.querySelector('.sac-row-button')!.textContent).toContain('issue #6')
     unmount()
     render(<SuggestionDetail adapters={adapters} id="r-20261012120000-abcdef" />)
     expect((await screen.findByRole('link', { name: 'Issue #7' })).getAttribute('href')).toBe(ISSUE.url)
     expect(screen.getByText('Filed as issue #7')).toBeTruthy()
-    // a link that is not to github.com is never drawn
-    cleanup()
-    const bad = await setup({}, SAM, { mine: async () => [{ id: 'r-1', status: 'open', at: 1, issue: { ...ISSUE, url: 'javascript:alert(1)' } }] })
-    render(<MySuggestions adapters={bad.adapters} />)
-    await screen.findAllByRole('button')
-    expect(screen.queryByRole('link')).toBeNull()
+  })
+
+  // A LONG HISTORY (2026-12-03: one owner had 1,866 suggestions, all drawn at once): the newest 50, then 50 more a tap.
+  it('shows the newest 50, then "Show 50 more" adds the next 50, the last tap says how many are left', async () => {
+    const rows = Array.from({ length: 120 }, (_, i) => ({ id: `r-${i}`, status: 'open', at: i, words: `number ${i}` }))
+    const { adapters } = await setup({}, SAM, { mine: async () => rows })
+    render(<MySuggestions adapters={adapters} />)
+    await screen.findByText('number 119')
+    const drawn = () => document.querySelectorAll('.sac-row').length
+    expect(drawn()).toBe(50)
+    expect(screen.queryByText('number 69')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Show 50 more' }))
+    expect(drawn()).toBe(100)
+    fireEvent.click(screen.getByRole('button', { name: 'Show 20 more' }))
+    expect(drawn()).toBe(120)
+    expect(screen.queryByRole('button', { name: /^Show \d+ more$/ })).toBeNull()
+  })
+
+  // OPEN BY DEFAULT (the owner, 2026-12-03: "what are the ones that are still open that haven't been fixed yet. For the ones
+  // that have been already fixed, that should be in a different like extra click"): closed ones are one tap away, counted.
+  it('shows only what is still open; the closed ones are behind one counted tap, and back', async () => {
+    const { adapters } = await setup({}, SAM, { mine: async () => [
+      { id: 'a', status: 'open', at: 5, words: 'still open' },
+      { id: 'b', status: 'done', at: 4, words: 'was fixed' },
+      { id: 'c', status: 'received', at: 3, words: 'just received' },
+      { id: 'd', status: 'not-planned', at: 2, words: 'declined' },
+    ] })
+    render(<MySuggestions adapters={adapters} />)
+    await screen.findByText('still open')
+    expect(screen.getByText('just received')).toBeTruthy()
+    expect(screen.queryByText('was fixed')).toBeNull()
+    expect(screen.queryByText('declined')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Fixed or closed (2)' }))
+    expect(screen.getByText('was fixed')).toBeTruthy()
+    expect(screen.getByText('declined')).toBeTruthy()
+    expect(screen.queryByText('still open')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Still open (2)' }))
+    expect(screen.getByText('still open')).toBeTruthy()
+  })
+
+  it('with nothing open it says so, and the closed ones are still one tap away', async () => {
+    const { adapters } = await setup({}, SAM, { mine: async () => [{ id: 'b', status: 'done', at: 4, words: 'was fixed' }] })
+    render(<MySuggestions adapters={adapters} />)
+    expect(await screen.findByText('Nothing you sent is still open.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Fixed or closed (1)' })).toBeTruthy()
+  })
+
+  it('an app can set its own page size', async () => {
+    const rows = Array.from({ length: 12 }, (_, i) => ({ id: `r-${i}`, status: 'open', at: i, words: `number ${i}` }))
+    const { adapters } = await setup({}, SAM, { mine: async () => rows })
+    render(<MySuggestions adapters={adapters} pageSize={5} />)
+    await screen.findByText('number 11')
+    expect(document.querySelectorAll('.sac-row').length).toBe(5)
+    expect(screen.getByRole('button', { name: 'Show 5 more' })).toBeTruthy()
   })
 
   it('a status the contract does not know shows as itself and does not take the list down', async () => {
@@ -1470,9 +1565,13 @@ describe('the person hears that their suggestion moved', () => {
     t.store.mine = async () => [{ id: 'r-20261012120000-abcdef', status: 'done', at: 1, words: 'bigger photos' }, { id: 'r-20261012120000-bbbbbb', status: 'received', at: 2, words: 'a quiet one' }]
     t.store.one = async (id) => ({ id, words: 'bigger photos', media: [], voice: [], timeline: [{ status: 'done', by: 'github', at: 'x' }] })
     render(<><SuggestEntry adapters={t.adapters} onOpen={() => {}} /><MySuggestions adapters={t.adapters} /></>)
+    // a row that moved to closed is behind the one tap, and the tap says it has news
+    const toggle = () => document.querySelector('[data-show-closed]') as HTMLElement | null
+    await waitFor(() => expect(toggle()?.querySelector('[data-new]')?.textContent).toBe('New'))
+    expect((document.querySelector('[data-status="received"]') as HTMLElement).querySelector('[data-new]')).toBeNull()
+    fireEvent.click(toggle()!)
     const row = () => document.querySelector('[data-status="done"]') as HTMLElement
     await waitFor(() => expect(row()?.querySelector('[data-new]')?.textContent).toBe('New'))
-    expect((document.querySelector('[data-status="received"]') as HTMLElement).querySelector('[data-new]')).toBeNull()
     await waitFor(() => expect(document.querySelector('[data-sac-moved]')).toBeTruthy())
     fireEvent.click(within(row()).getByRole('button'))
     await screen.findByText('bigger photos')

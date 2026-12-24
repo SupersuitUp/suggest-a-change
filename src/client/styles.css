@@ -101,3 +101,17 @@
 @media (min-width: 640px) { .sac-backdrop { align-items: center; } .sac-sheet { border-radius: var(--sac-radius); } }
 @keyframes sac-pulse { 0%, 100% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--sac-danger) 25%, transparent); } 50% { box-shadow: 0 0 0 8px color-mix(in srgb, var(--sac-danger) 10%, transparent); } }
 @media (prefers-reduced-motion: no-preference) { .sac-voice[data-recording] .sac-record { transition: box-shadow 0.15s; animation: sac-pulse 1.4s ease-in-out infinite; } .sac-fold-mark { transition: transform 0.15s; } }
+
+/* After Send: the same sheet, with what was said, a moving track until it arrives, then the tick and Got it in the same place. */
+.sac-receipt { outline: none; }
+.sac-receipt-line { margin: 0; color: var(--sac-muted); font-weight: 400; }
+.sac-title .sac-ok { display: inline-block; width: 28px; height: 28px; margin-right: 10px; border-radius: 50%; vertical-align: -6px; background: var(--sac-accent); position: relative; }
+.sac-ok::after { content: ""; position: absolute; left: 10.5px; top: 6px; width: 6px; height: 11px; border: solid var(--sac-accent-fg); border-width: 0 2.5px 2.5px 0; transform: rotate(45deg); }
+.sac-track { height: 6px; margin-top: 14px; border-radius: 3px; overflow: hidden; background: var(--sac-border); }
+.sac-track i { display: block; height: 100%; width: 40%; border-radius: 3px; background: var(--sac-accent); }
+.sac-said { display: flex; align-items: flex-start; gap: 12px; padding: 12px; border-radius: var(--sac-radius); border: 1px solid var(--sac-border); }
+.sac-said p { margin: 0; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
+.sac-thumb { width: 56px; height: 72px; flex: none; object-fit: cover; object-position: top; border-radius: 8px; border: 1px solid var(--sac-border); }
+.sac-acts { display: flex; flex-direction: column; gap: 10px; }
+@media (prefers-reduced-motion: no-preference) { .sac-track i { animation: sac-send 1.6s ease-in-out infinite alternate; } }
+@keyframes sac-send { from { transform: translateX(0); } to { transform: translateX(150%); } }
