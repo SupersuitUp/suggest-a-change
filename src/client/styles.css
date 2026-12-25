@@ -154,6 +154,8 @@
 @keyframes sac-wait { 50% { opacity: 0.45; } }
 @media (prefers-reduced-motion: reduce) { .sac-wait-card > i { animation: none; } }
 .sac-empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 40px 16px 32px; }
+/* On a desktop, in the middle of the page. `data-empty-page` tells the component library's app shell to give it the window. */
+@media (min-width: 1024px) { .sac-empty { justify-content: center; min-height: min(56vh, 32rem); } }
 .sac-empty-mark { display: grid; place-items: center; width: 56px; height: 56px; margin-bottom: 8px; border-radius: 18px; color: var(--sac-accent); background: color-mix(in srgb, var(--sac-accent) 12%, var(--sac-bg)); }
 .sac-empty-title { margin: 0; font-family: var(--sac-font-heading); font-size: 1.375rem; line-height: 1.2; font-weight: 600; letter-spacing: -0.01em; }
 .sac-empty > .sac-muted { margin: 0; max-width: 26rem; font-size: 1rem; }

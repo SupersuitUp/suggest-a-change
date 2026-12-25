@@ -204,7 +204,7 @@ function Waiting({ said }: { said: string }) {
 /** The module's own empty state: a mark, a heading, one line and one button. An app's `parts.Empty` replaces it. */
 function OwnEmpty({ title, line, action }: EmptyProps) {
   return (
-    <div className="sac-empty">
+    <div className="sac-empty" data-empty-page="">
       <span className="sac-empty-mark" aria-hidden="true">
         <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z" /><path d="M9 11h6M9 14.5h3.5" /></svg>
       </span>
