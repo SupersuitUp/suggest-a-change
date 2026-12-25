@@ -150,6 +150,10 @@ export interface Strings {
   alsoSharedToggle: (n: number) => string
   /** The lead-in of the list once it is open. */
   carriesLead: string
+  /** The plain box shown when the sheet itself could not be fetched: why it is plain, once it is kept, and when it is not. */
+  plainWhy: string
+  plainKept: string
+  plainNotKept: string
 }
 
 export const DEFAULT_STRINGS: Strings = {
@@ -212,6 +216,9 @@ export const DEFAULT_STRINGS: Strings = {
   micDenied: 'The microphone could not be used. You can type it instead.',
   voiceUnavailable: 'Voice notes cannot be added here',
   loading: 'Loading',
+  plainWhy: 'The full form did not load. You can still say it here, in words only.',
+  plainKept: 'It is kept on this phone and sends when there is a connection.',
+  plainNotKept: 'It could not be kept on this phone. Copy your words before you close this.',
   voiceNotesLabel: 'Voice notes',
   attachmentsLabel: 'Attachments',
   voiceNote: (n, length) => `Voice note ${n}, ${length}`,

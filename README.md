@@ -31,7 +31,7 @@ A draft is keyed `sac:<app>:<account>`, so switching people never shows another 
 
 ### The screens (React 19, optional peer)
 
-`"./client"` also carries the screens: `SuggestEntry`, `SuggestSheet`, `Receipt`, `MySuggestions`, `SuggestionDetail`, `ReportProblem`, `DefaultField`, `Toasts`, and `receiptWords`. An app supplies `Adapters`:
+`"./client"` also carries the screens: `SuggestEntry`, `SuggestSheet`, `LazySuggestSheet` (the same sheet, kept out of an app's first load and fetched after the first paint), `Receipt`, `MySuggestions`, `SuggestionDetail`, `ReportProblem`, `DefaultField`, `Toasts`, and `receiptWords`. An app supplies `Adapters`:
 
 ```tsx
 import { SuggestEntry, SuggestSheet, type Adapters } from "@supersuit/suggest-a-change/client";

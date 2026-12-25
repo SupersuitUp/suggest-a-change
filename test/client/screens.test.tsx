@@ -12,6 +12,7 @@ import { KeepSending, ReportProblem, SuggestDot, SuggestEntry, SuggestNews, useS
 import { fresh, markSeen } from '../../src/client/seen.ts'
 import { StatusStrip, SuggestionDetail } from '../../src/client/detail.tsx'
 import { SuggestSheet } from '../../src/client/sheet.tsx'
+import { LazySuggestSheet, setSheetLoader } from '../../src/client/lazy-sheet.tsx'
 import { draftKey, loadDraft, saveDraft } from '../../src/client/drafts.ts'
 import { openStore } from '../../src/client/idb.ts'
 import type { Report, StoreAdapter, Summary } from '../../src/client/reports.ts'
@@ -891,6 +892,59 @@ describe('the entry', () => {
     await screen.findByRole('dialog')
     await waitFor(() => expect((screen.getByLabelText('Your suggestion') as HTMLTextAreaElement).value).toBe('kept words\n\nboom'))
     expect((screen.getByRole('combobox', { name: 'What kind?' }) as HTMLSelectElement).value).toBe('broken')
+  })
+})
+
+describe('the sheet, fetched after the first paint', () => {
+  afterEach(() => setSheetLoader())
+  const lost = async () => { throw new Error('the file is gone') }
+
+  it('the entry never imports the sheet itself, so an app\'s first load leaves it out', async () => {
+    const { readFileSync } = await import('node:fs')
+    for (const f of ['entry.tsx', 'lazy-sheet.tsx']) {
+      const src = readFileSync(`src/client/${f}`, 'utf8')
+      expect(src.split('\n').filter((l) => /^import (?!type )/.test(l) && l.includes('./sheet.tsx'))).toEqual([])
+    }
+  })
+
+  it('an entry on screen fetches it before anyone taps', async () => {
+    const { adapters } = await setup()
+    let asked = 0
+    setSheetLoader(async () => { asked++; return SuggestSheet })
+    render(<SuggestEntry adapters={adapters} onOpen={() => {}} />)
+    await waitFor(() => expect(asked).toBe(1))
+  })
+
+  it('a sheet that cannot be fetched still takes the words, and leaves the saved draft alone', async () => {
+    const { adapters, db, submitted } = await setup()
+    const key = draftKey({ app: adapters.words.app, account: 'sam' })
+    await saveDraft(db, key, { words: 'half a thought' })
+    setSheetLoader(lost)
+    render(<ReportProblem adapters={adapters} screen="Photos" error={new Error('boom')} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Report a problem' }))
+    const box = await screen.findByLabelText('Your suggestion') as HTMLTextAreaElement
+    expect(box.value).toBe('boom')
+    fireEvent.change(box, { target: { value: 'boom when I tap Save' } })
+    await waitFor(() => expect((sendButton() as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(sendButton())
+    await waitFor(() => expect(submitted).toHaveLength(1))
+    expect(submitted[0]).toMatchObject({ kind: 'broken', words: 'boom when I tap Save', diagnostics: { appVersion: '1.2.3' } })
+    expect((submitted[0].where as { screen: string }).screen).toBe('Photos')
+    expect((await loadDraft(db, key))?.words).toBe('half a thought')
+    await screen.findByText('It is kept on this phone and sends when there is a connection.')
+  })
+
+  it('Try again brings the whole sheet, with what was typed', async () => {
+    const { adapters } = await setup()
+    setSheetLoader(lost)
+    render(<LazySuggestSheet adapters={adapters} where={where} onClose={() => {}} />)
+    fireEvent.change(await screen.findByLabelText('Your suggestion'), { target: { value: 'typed first' } })
+    let ok = false
+    setSheetLoader(async () => { ok = true; return SuggestSheet })
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await screen.findByRole('combobox', { name: 'What kind?' })
+    expect(ok).toBe(true)
+    await waitFor(() => expect((screen.getByLabelText('Your suggestion') as HTMLTextAreaElement).value).toBe('typed first'))
   })
 })
 

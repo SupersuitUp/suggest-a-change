@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.0 (2026-12-25)
+
+- **The sheet can stay out of an app's first load.** `<LazySuggestSheet>` takes the same props as `<SuggestSheet>` and fetches it after the first paint: every entry, `<SuggestNews>`, `useSuggestNews` and `<ReportProblem>` asks for it once the browser is idle, never on the tap. `<ReportProblem>` uses it, so importing the entry no longer brings the sheet. `usePreloadSheet` and `loadSheet` are exported for a host that draws its own entry.
+- **A sheet that cannot be fetched still leaves a way to report.** A plain box takes the words, the screen and the app's version, and queues them in the outbox like any report. It never touches the saved draft. Try again fetches the whole sheet and brings the typed words along. New words: `plainWhy`, `plainKept`, `plainNotKept`.
+- The package says which files have side effects (the stylesheet only), so a bundler can leave out what an app does not use.
+
 ## 0.7.0 (2026-12-24)
 
 - **Sending is one sheet that changes in place.** After Send, the sheet used to show a line, a row of byte counts for each file and a second Close beside Done. It now reads "Sending your suggestion", shows the words and the pictures, and says they are kept on the phone until they arrive. When they have arrived, the same sheet reads "Got it", with Done. A file that failed is named with one Try again. New words in `Strings`: `sendingTitle`, `sendingLine`, `gotItTitle`, `gotItLine`, `onMacTitle`, `notSentTitle`, `openMine`. `<SuggestSheet>` takes an optional `onMine`: with it, the arrived sheet offers "Open My suggestions".
