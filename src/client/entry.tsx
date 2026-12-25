@@ -7,7 +7,7 @@ import { currentStatus } from '../contract.mjs'
 import type { Adapters } from './adapters.ts'
 import { useRuntime, type Runtime } from './runtime.ts'
 import { firstToastThisOpen, fresh, moved, onSeen } from './seen.ts'
-import { SuggestSheet, useSheetWhenQuiet } from './sheet-door.tsx'
+import { LazySuggestSheet, usePreloadSheet } from './lazy-sheet.tsx'
 import { toast, Toasts } from './toast.tsx'
 import { useClearOnSignOut } from './view-cache.ts'
 import { statusWords, stringsFor } from './words.ts'
@@ -28,7 +28,7 @@ function useNews(adapters: Adapters, rt: Runtime | null): { moved: number; toast
   const S = stringsFor(adapters.words)
   const [news, setNews] = useState(0)
   const [toasted, setToasted] = useState(false)
-  useSheetWhenQuiet()
+  usePreloadSheet()
   useEffect(() => {
     setNews(0)
     if (!rt) return
@@ -122,6 +122,7 @@ export function ReportProblem({ adapters, screen, error }: { adapters: Adapters;
   const S = stringsFor(adapters.words)
   const [open, setOpen] = useState(false)
   const [why, setWhy] = useState('')
+  usePreloadSheet()
   const happened = error instanceof Error ? error.message : error == null ? '' : String(error)
   async function press() {
     let who = null
@@ -135,7 +136,7 @@ export function ReportProblem({ adapters, screen, error }: { adapters: Adapters;
       <button type="button" className="sac-button sac-report-problem" onClick={() => void press()}>{S.reportProblem}</button>
       {why ? <span role="status" className="sac-entry-why">{why}</span> : null}
       {open ? (
-        <SuggestSheet adapters={adapters} where={{ screen, route: typeof location === 'undefined' ? '' : location.pathname }} initial={{ kind: 'broken', happened }} onClose={() => setOpen(false)} />
+        <LazySuggestSheet adapters={adapters} where={{ screen, route: typeof location === 'undefined' ? '' : location.pathname }} initial={{ kind: 'broken', happened }} onClose={() => setOpen(false)} />
       ) : null}
     </>
   )

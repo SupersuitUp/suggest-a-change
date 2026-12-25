@@ -1,10 +1,10 @@
 # Changelog
 
-## 0.8.0 (2026-12-24)
+## 0.9.0 (2026-12-25)
 
 The screens look finished by day and by night, and an app on `@supersuit/components` gets the library's theme and parts. A host with its own tokens and no library changes nothing.
 
-- **The sheet is fetched after the page, not with it.** The entry is on every signed-in screen and the sheet is opened on few visits, yet its form, the recorder and the receipt were in every page's first load. The sheet is now its own file, fetched when the page goes quiet, so a tap still opens it at once and it still opens later with no connection. A tap that comes first opens it when it lands; a fetch that fails says "This did not load", with Try again and Close (new word `cannotOpen`). Nothing changes for a host: `SuggestSheet` has the same name and props. `prepareSheet()` fetches it early, for a host whose tests or screens want it at once. The package also says it has no load-time side effects (`sideEffects`), so a bundler leaves out the screens a page does not use.
+- **My suggestions opens the sheet through `<LazySuggestSheet>`**, so the list's own button does not bring the sheet into the page either.
 - **My suggestions, before it answers, holds the shape of three cards.** It was the bare word "Loading", which a screen reader still hears.
 - **My suggestions, empty, invites one action.** It was one bare line. It is now a heading ("Nothing sent yet"), the line, and one button, "Suggest a change", which opens the sheet there; the list reloads when the sheet closes. `MySuggestions` takes `onSuggest` (the app opens the sheet its own way) and `where` (the screen a suggestion sent from there names; by default "My suggestions" and the page's path, with no query). New words: `mineEmptyTitle`, `mineEmptyAction`; `mineEmpty` is still the line. A person whose list could not be loaded sees the reason, not the invitation. On a desktop it stands in the middle of the page (`data-empty-page` tells the component library's app shell to give it the window).
 - **The stylesheet.** The sheet has depth, a grab mark on a phone and a centred dialog from 640 px. A suggestion is a card: its words first, its status as a small pill, its meaning under it; a desktop draws the cards in columns. Buttons, boxes, the status strip, the receipt and the toast (now a 44 px target) share one shape. Every colour is a `--sac-` token or mixed from them. Nothing is under 13 px. The list of what a report carries is joined with commas, not middle dots. Motion answers a press and stops under reduced motion.
@@ -16,6 +16,13 @@ The screens look finished by day and by night, and an app on `@supersuit/compone
 - **Why the library is an optional peer, and only behind `/library`.** `@supersuit/components` itself depends on this package: its voice field uses this package's recorder. A hard import from `/client` would be a circle, and would force the library's styles on a host that has its own (Supertools). So `/client` never imports the library (a test holds that), and `/library` is the one file that does. To make the sheet's own buttons and fields the library's `Button` and voice field, the recorder must first move out of this package into one both can depend on.
 - **New markup, for a host with its own stylesheet:** the select sits in a `span.sac-select-box`; the "Show it" row is also `sac-show` and the Send row `sac-send`; the three "Show it" buttons hold an `svg.sac-icon`; the lead words on the detail are also `sac-lead`. In the detail the words now come before the status heading and the steps.
 - **Kept:** every prop, every `sac-` class, every token, every accessible name and every word. An app that already sets its own `--sac-` tokens keeps them: a token set on an element wins over `library.css`.
+
+## 0.8.0 (2026-12-25)
+
+- **The sheet can stay out of an app's first load.** `<LazySuggestSheet>` takes the same props as `<SuggestSheet>` and fetches it after the first paint: every entry, `<SuggestNews>`, `useSuggestNews` and `<ReportProblem>` asks for it once the browser is idle, never on the tap. `<ReportProblem>` uses it, so importing the entry no longer brings the sheet. `usePreloadSheet` and `loadSheet` are exported for a host that draws its own entry.
+- **A sheet that cannot be fetched still leaves a way to report.** A plain box takes the words, the screen and the app's version, and queues them in the outbox like any report. It never touches the saved draft. Try again fetches the whole sheet and brings the typed words along. New words: `plainWhy`, `plainKept`, `plainNotKept`.
+- **`@supersuit/suggest-a-change/client/light`** is the same module without the sheet, My suggestions, the detail view, the receipt and the built-in field. Import from it in anything the first screen loads: a build that keeps every module a door names would otherwise still carry the sheet.
+- The package says which files have side effects (the stylesheet only), so a bundler can leave out what an app does not use.
 
 ## 0.7.0 (2026-12-24)
 

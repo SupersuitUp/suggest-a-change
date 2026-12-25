@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Adapters, EmptyProps } from './adapters.ts'
 import { SuggestionDetail } from './detail.tsx'
-import { SuggestSheet } from './sheet-door.tsx'
+import { LazySuggestSheet } from './lazy-sheet.tsx'
 import type { Summary } from './reports.ts'
 import { useRuntime, useTick } from './runtime.ts'
 import { moved, onSeen } from './seen.ts'
@@ -183,7 +183,7 @@ export function MySuggestions({ adapters, onOpen, pageSize = PAGE_SIZE, onSugges
         </button>
       ) : null}
       {suggesting ? (
-        <SuggestSheet adapters={adapters} where={where ?? { screen: S.mineTitle, route: typeof location === 'undefined' ? '' : location.pathname }}
+        <LazySuggestSheet adapters={adapters} where={where ?? { screen: S.mineTitle, route: typeof location === 'undefined' ? '' : location.pathname }}
           onClose={() => { setSuggesting(false); void load() }} onMine={() => { setSuggesting(false); void load() }} />
       ) : null}
       <Toasts />
