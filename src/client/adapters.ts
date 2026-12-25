@@ -49,7 +49,15 @@ export interface FieldProps {
   labels?: { holdToTalk: string; stopTalking: string; micDenied: string; voiceUnavailable: string; voiceTotalLimit: string }
 }
 
+/** What the empty My suggestions hands the part that draws it: a heading, one line, and the one way on. */
+export interface EmptyProps { title: string; line: string; action: { label: string; onClick(): void } }
+/** Parts an app may draw with its own component library. `@supersuit/suggest-a-change/library` fills them from
+ *  `@supersuit/components`; left out, the module draws its own with the `sac-` classes. */
+export interface Parts { Empty?: ComponentType<EmptyProps> }
+
 export interface Adapters {
+  /** The app's own parts for the screens that have a slot (see `Parts`). */
+  parts?: Parts
   /** Who is signed in; null when no one is. */
   identity(): Promise<Identity | null>
   /** Where reports are kept. Must dedupe by report id (see StoreAdapter). */

@@ -74,6 +74,25 @@ Styling: structure only, class names prefixed `sac-`. `@supersuit/suggest-a-chan
 | `--sac-z` | `1000` | stacking of the sheet (toasts sit one above) |
 | `--sac-backdrop` | `rgba(0, 0, 0, 0.45)` | the dim behind the sheet |
 | `--sac-focus` | `#1a56db` | focus rings |
+| `--sac-surface` | `var(--sac-bg)` | the ground of cards and of boxes people type in |
+| `--sac-shadow` | mixed from `--sac-fg` | the depth under the sheet |
+| `--sac-font-heading` | `inherit` | the sheet's title and the empty list's heading |
+
+Every colour the screens draw is one of these tokens or mixed from them, so a host that sets them for its dark look gets the whole dark look.
+
+**On `@supersuit/components`.** An app on the component library (`^0.9.0`, an optional peer) loads one more stylesheet and passes the library's parts:
+
+```ts
+import "@supersuit/suggest-a-change/styles.css";
+import "@supersuit/suggest-a-change/library.css";   // every token above becomes a role of the library's theme
+import { libraryParts } from "@supersuit/suggest-a-change/library";
+
+const adapters = { ...yours, parts: libraryParts };  // the empty My suggestions is the library's EmptyState
+```
+
+With `library.css` the app sets no `--sac-` colour: the sheet, the list, the detail, the receipt and the toast follow the app's theme by day and by night. A host without the library changes nothing: `@supersuit/suggest-a-change/client` never imports it, and draws its own parts with the `sac-` classes.
+
+**My suggestions, empty.** It shows a heading, one line and one button, "Suggest a change", which opens the sheet there. Pass `onSuggest` to open the sheet the app's own way, and `where` to say which screen a suggestion sent from there names. The three lines are `mineEmptyTitle`, `mineEmpty` and `mineEmptyAction` in `words.text`.
 
 The four diagnostics are the app's version, the time, the screen size and the phone type. All four go with every report, with the screen's name and address, and the sheet says so in one small line above Send rather than a section of switches.
 

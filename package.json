@@ -1,6 +1,6 @@
 {
   "name": "@supersuit/suggest-a-change",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "The report format and flow behind a Suggest a change button: what a report is, who acts at each step, the screens, and the check every app runs. The contract has zero dependencies.",
   "type": "module",
   "bin": {
@@ -28,8 +28,13 @@
       "types": "./dist/relay-app/index.d.ts",
       "import": "./dist/relay-app/index.js"
     },
+    "./library": {
+      "types": "./dist/library/index.d.ts",
+      "import": "./dist/library/index.js"
+    },
     "./check": "./src/check/index.mjs",
     "./styles.css": "./src/client/styles.css",
+    "./library.css": "./src/library/library.css",
     "./package.json": "./package.json"
   },
   "files": [
@@ -45,7 +50,8 @@
     "test:client": "vitest run",
     "build": "rm -rf dist && tsc -p tsconfig.json",
     "test": "node --test test/*.test.mjs",
-    "check": "npm run typecheck && npm run test:client && npm run build && npm test && node bin/suggest-a-change.mjs --help && node bin/check.mjs --help && node bin/suggest-a-change.mjs init --help"
+    "check": "npm run typecheck && npm run test:client && npm run build && npm test && node bin/suggest-a-change.mjs --help && node bin/check.mjs --help && node bin/suggest-a-change.mjs init --help",
+    "demo": "vite demo --config demo/vite.config.ts"
   },
   "engines": {
     "node": ">=20"
@@ -64,10 +70,14 @@
     "supersuit"
   ],
   "peerDependencies": {
+    "@supersuit/components": "^0.9.0",
     "react": "^19",
     "react-dom": "^19"
   },
   "peerDependenciesMeta": {
+    "@supersuit/components": {
+      "optional": true
+    },
     "react": {
       "optional": true
     },
@@ -76,6 +86,7 @@
     }
   },
   "devDependencies": {
+    "@supersuit/components": "^0.9.0",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
     "@types/node": "^26.6.5",

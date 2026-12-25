@@ -71,7 +71,10 @@ export interface Strings {
   appendSend: string
   appended: string
   mineTitle: string
+  /** The heading over `mineEmpty` when nothing was ever sent, and the one button under it, which opens the sheet. */
+  mineEmptyTitle: string
   mineEmpty: string
+  mineEmptyAction: string
   back: string
   /** The microphone's name while idle. The key keeps its old name; a tap starts it, and holding works too. */
   holdToTalk: string
@@ -205,7 +208,9 @@ export const DEFAULT_STRINGS: Strings = {
   appendSend: 'Add',
   appended: 'Added.',
   mineTitle: 'My suggestions',
+  mineEmptyTitle: 'Nothing sent yet',
   mineEmpty: 'You have not sent a suggestion yet.',
+  mineEmptyAction: 'Suggest a change',
   back: 'Back',
   holdToTalk: 'Tap to talk',
   stopTalking: 'Tap to stop',
