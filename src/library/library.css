@@ -1,0 +1,23 @@
+/* @supersuit/suggest-a-change on @supersuit/components: every token is a role of the library, so the sheet, the
+   list, the detail, the receipt and the toast follow the app's theme by day and by night with nothing more to set.
+   Load it beside styles.css, in either order. A token set on an element still wins. */
+:root:root {
+  --sac-font: var(--font-text, inherit);
+  --sac-font-heading: var(--font-display, inherit);
+  --sac-fg: var(--foreground);
+  --sac-bg: var(--popover, var(--card));
+  --sac-surface: var(--field, var(--card));
+  --sac-muted: var(--muted-foreground);
+  --sac-border: var(--border);
+  --sac-accent: var(--primary);
+  --sac-accent-fg: var(--primary-foreground);
+  --sac-danger: var(--destructive);
+  --sac-backdrop: var(--scrim);
+  --sac-focus: var(--ring);
+  --sac-shadow: var(--elev-3);
+  --sac-radius: 14px;
+}
+/* My suggestions and the detail sit on the page, not on a sheet: their own ground is the page's. */
+.sac-mine, .sac-detail { --sac-bg: var(--background); }
+/* My suggestions, empty, stands in the middle of the page on a desktop, as every empty page in the library does. */
+@media (min-width: 1024px) { .sac-library-empty > .ss-empty { justify-content: center; min-height: min(60vh, 34rem); } }

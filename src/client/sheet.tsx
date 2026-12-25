@@ -74,6 +74,12 @@ const extOf = (type: string, name: string) => {
 /** What the sheet shows of a report it has just sent. */
 type SentView = { id: string; said: string; thumbs: string[]; files: { file: string; name: string; bytes: number }[] }
 
+// Small line drawings for the three ways to show it. They are not read out: each button's words are its name.
+const icon = (d: string) => <svg className="sac-icon" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d={d} /></svg>
+const PHOTO = icon('M4 6.5A1.5 1.5 0 0 1 5.5 5h13A1.5 1.5 0 0 1 20 6.5v11a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5ZM4 16l4.5-4.5 4 4 2.5-2.5 5 5M15.5 9.5h.01')
+const VIDEO = icon('M3.5 7.5A1.5 1.5 0 0 1 5 6h8.5A1.5 1.5 0 0 1 15 7.5v9a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5ZM15 10.5l5.5-3v9l-5.5-3')
+const SCREEN = icon('M4 5.5h16v10.5H4ZM9 19.5h6M12 16v3.5')
+
 export function SuggestSheet({ adapters, where, onClose, onMine, initial }: { adapters: Adapters; where: { screen: string; route: string }; onClose?: () => void; /** Opens the app's My suggestions; with it, the sheet offers it once a report has arrived. */ onMine?: () => void; initial?: SheetInitial }) {
   const S = stringsFor(adapters.words)
   const Field: React.ComponentType<FieldProps> = adapters.Field ?? DefaultField
@@ -309,16 +315,17 @@ export function SuggestSheet({ adapters, where, onClose, onMine, initial }: { ad
 
   async function removeMedia(m: Media) {
     putMedia(mediaRef.current.filter((x) => x.key !== m.key))
+    // Said with the change the person sees, never after the phone's database has caught up.
+    setAnnounce(S.attachmentRemoved(m.name))
     await rt?.store.del('blobs', m.key)
     await rt?.store.del('kv', metaKey(m.key))
-    setAnnounce(S.attachmentRemoved(m.name))
   }
   async function removeVoice(v: Voice) {
     putVoice(voiceRef.current.filter((x) => x.key !== v.key))
     setHeard((h) => { const { [v.key]: _gone, ...rest } = h; return rest })
+    setAnnounce(S.voiceNoteRemoved)
     await rt?.store.del('blobs', v.key)
     await rt?.store.del('kv', metaKey(v.key))
-    setAnnounce(S.voiceNoteRemoved)
   }
 
   // What goes with it: the contract's four diagnostics, always sent, with no switches. Whoever reads the report
@@ -495,9 +502,11 @@ export function SuggestSheet({ adapters, where, onClose, onMine, initial }: { ad
           <form className="sac-form" onSubmit={(e) => { e.preventDefault(); void send() }}>
             <div className="sac-kind">
               <label htmlFor={`${titleId}-kind`}>{S.kindLegend}</label>
-              <select id={`${titleId}-kind`} className="sac-select" value={kind} onChange={(e) => setKind(e.target.value as Kind)}>
-                {kinds.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
-              </select>
+              <span className="sac-select-box">
+                <select id={`${titleId}-kind`} className="sac-select" value={kind} onChange={(e) => setKind(e.target.value as Kind)}>
+                  {kinds.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
+                </select>
+              </span>
             </div>
 
             <fieldset className="sac-group sac-sayit">
@@ -520,10 +529,10 @@ export function SuggestSheet({ adapters, where, onClose, onMine, initial }: { ad
 
             <fieldset className="sac-group">
               <legend>{S.showItLegend}</legend>
-              <div className="sac-actions">
-                <button type="button" className="sac-button" onClick={() => fileInput.current?.click()}>{S.addImages}</button>
-                <button type="button" className="sac-button" onClick={() => videoInput.current?.click()}>{S.addVideo}</button>
-                {adapters.snapshot ? <button type="button" className="sac-button" onClick={() => void takeScreenshot()}>{S.takeScreenshot}</button> : null}
+              <div className="sac-actions sac-show">
+                <button type="button" className="sac-button" onClick={() => fileInput.current?.click()}>{PHOTO}{S.addImages}</button>
+                <button type="button" className="sac-button" onClick={() => videoInput.current?.click()}>{VIDEO}{S.addVideo}</button>
+                {adapters.snapshot ? <button type="button" className="sac-button" onClick={() => void takeScreenshot()}>{SCREEN}{S.takeScreenshot}</button> : null}
               </div>
               <input ref={fileInput} type="file" accept="image/*" multiple hidden aria-label={S.addImages} data-sac-images="" onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; void addMedia(f, 'image') }} />
               <input ref={videoInput} type="file" accept="video/*" hidden aria-label={S.addVideo} data-sac-video="" onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; void addMedia(f, 'video') }} />
@@ -568,7 +577,7 @@ export function SuggestSheet({ adapters, where, onClose, onMine, initial }: { ad
             {S.destinationNote ? <p className="sac-note" data-sac-note="">{S.destinationNote}</p> : null}
 
             {error ? <p role="alert" className="sac-error">{error}</p> : null}
-            <div className="sac-actions">
+            <div className="sac-actions sac-send">
               <button type="submit" className="sac-button sac-primary" disabled={!hasAnything} aria-describedby={hasAnything ? undefined : `${titleId}-hint`}>{S.send}</button>
               {hasAnything ? null : <span id={`${titleId}-hint`} className="sac-muted">{S.sendHint}</span>}
             </div>

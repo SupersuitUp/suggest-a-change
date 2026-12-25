@@ -58,7 +58,9 @@ describe('My suggestions keeps its last answer', () => {
   it('a first open with no cache shows the loading state', async () => {
     const t = await setup({ mine: () => never<Summary[]>() })
     render(<MySuggestions adapters={t.adapters} />)
-    expect(await screen.findByText('Loading')).toBeTruthy()
+    // Three card shapes hold the room, and the word is only for a screen reader.
+    expect((await screen.findByText('Loading')).className).toBe('sac-sr')
+    expect(document.querySelectorAll('.sac-wait-card')).toHaveLength(3)
   })
 
   it('a failure keeps the cached rows and says the app could not be reached', async () => {

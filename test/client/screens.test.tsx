@@ -196,6 +196,31 @@ describe('the sheet', () => {
       expect(screen.queryByText('Hearing it…')).toBeNull()
     })
 
+    it('a removed note is said to be removed at once, not after the phone has finished forgetting it', async () => {
+      // The cause of a test that failed now and then: "Voice note 1 kept." stayed in the live region until two deletes
+      // on the phone's database had finished, so a slow phone (or a busy machine) still said "kept" about a note that was gone.
+      const { adapters, db } = await setup()
+      let slow = false
+      let release = () => {}
+      const gate = new Promise<void>((r) => { release = r })
+      const store = new Proxy(db, { get(t, k) {
+        if (k === 'del') return async (...a: Parameters<typeof db.del>) => { if (slow) await gate; return t.del(...a) }
+        const v = (t as unknown as Record<PropertyKey, unknown>)[k]
+        return typeof v === 'function' ? (v as (...x: unknown[]) => unknown).bind(t) : v
+      } })
+      await sheet({ ...adapters, phone: { ...adapters.phone, store } })
+      record()
+      const live = () => document.querySelector('[data-sac-live]')!.textContent
+      await waitFor(() => expect(live()).toBe('Voice note 1 kept.'))
+      slow = true
+      fireEvent.click(screen.getByRole('button', { name: 'Remove Voice note 1, 0:04' }))
+      await waitFor(() => expect(screen.queryByText('Voice note 1, 0:04')).toBeNull())
+      // The deletes have not finished, and the words already match what the person sees.
+      expect(live()).toBe('Voice note removed.')
+      await act(async () => { release(); await new Promise((r) => setTimeout(r, 20)) })
+      expect(live()).toBe('Voice note removed.')
+    })
+
     it('a note removed while it is being heard does not come back when the answer arrives', async () => {
       let answer: (t: string | null) => void = () => {}
       const hear = vi.fn((_k: string, _b: Blob, _ms: number) => new Promise<string | null>((res) => { answer = res }))
@@ -641,7 +666,11 @@ describe('the sheet', () => {
     expect(screen.getAllByRole('button', { name: /^Remove p/ })).toHaveLength(6)
     expect(screen.getByRole('alert').textContent).toBe('Up to 6 pictures.')
     fireEvent.click(screen.getByRole('button', { name: 'Remove p1.png' }))
-    await waitFor(() => expect(screen.queryByText(/p1\.png/)).toBeNull())
+    // The picture leaves the list and its control goes; the one place its name is still said is the announcement.
+    await waitFor(() => expect(screen.queryByText('p1.png, 2.0 KB')).toBeNull())
+    expect(screen.queryByRole('button', { name: 'Remove p1.png' })).toBeNull()
+    expect(screen.getAllByRole('button', { name: /^Remove p/ })).toHaveLength(5)
+    expect(document.querySelector('[data-sac-live]')!.textContent).toBe('p1.png removed.')
   })
 
   it('an app may lower the limit but never raise it, and a size error is said in megabytes', async () => {
@@ -976,6 +1005,50 @@ const DESIGN_TABLE: [string, string, string][] = [
 const ISSUE = { repo: 'acme/app', number: 7, url: 'https://github.com/acme/app/issues/7' }
 
 describe('My suggestions and the detail view', () => {
+  it('with nothing sent yet it says so under a heading, with one way on: the sheet, opened from there', async () => {
+    const { adapters, submitted } = await setup()
+    render(<MySuggestions adapters={adapters} />)
+    const empty = (await screen.findByText('Nothing sent yet')).closest('.sac-empty') as HTMLElement
+    expect(within(empty).getByText('You have not sent a suggestion yet.')).toBeTruthy()
+    expect(within(empty).getAllByRole('button')).toHaveLength(1)
+    fireEvent.click(within(empty).getByRole('button', { name: 'Suggest a change' }))
+    // The sheet's own file may land after the tap, in place of the box that waits for it, so the field is asked for first.
+    fireEvent.change(await screen.findByLabelText('Your suggestion'), { target: { value: 'A bigger button, please' } })
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Suggest a change' })).getByRole('button', { name: 'Send' }))
+    await waitFor(() => expect(submitted).toHaveLength(1))
+    // It is filed from My suggestions, by name, with no query from the address.
+    expect((submitted[0] as { where?: { screen?: string } }).where?.screen).toBe('My suggestions')
+  })
+
+  it('an app that opens the sheet its own way is handed the tap, and no second sheet opens', async () => {
+    const { adapters } = await setup()
+    const onSuggest = vi.fn()
+    render(<MySuggestions adapters={adapters} onSuggest={onSuggest} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Suggest a change' }))
+    expect(onSuggest).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('the empty words are the app\'s to replace, and a part an app passes draws them', async () => {
+    const { adapters } = await setup({ words: { app: 'emptyparts', owner: 'Alex', text: { mineEmptyTitle: 'All quiet', mineEmpty: 'Say what would make this better.', mineEmptyAction: 'Say it' } } })
+    const Empty = ({ title, line, action }: { title: string; line: string; action: { label: string; onClick(): void } }) => (
+      <div data-own-empty=""><h3>{title}</h3><p>{line}</p><button type="button" onClick={action.onClick}>{action.label}</button></div>
+    )
+    render(<MySuggestions adapters={{ ...adapters, parts: { Empty } }} />)
+    const own = (await screen.findByText('All quiet')).closest('[data-own-empty]') as HTMLElement
+    expect(within(own).getByText('Say what would make this better.')).toBeTruthy()
+    expect(document.querySelector('.sac-empty')).toBeNull()
+    fireEvent.click(within(own).getByRole('button', { name: 'Say it' }))
+    expect(await screen.findByRole('dialog', { name: 'Suggest a change' })).toBeTruthy()
+  })
+
+  it('a person with nothing open, or nothing closed, is not shown the first-time invitation', async () => {
+    const { adapters } = await setup({}, SAM, { async mine() { return [{ id: 'r1', status: 'done', at: 1, words: 'Fixed thing' }] } })
+    render(<MySuggestions adapters={adapters} />)
+    expect(await screen.findByText('Nothing you sent is still open.')).toBeTruthy()
+    expect(screen.queryByText('Nothing sent yet')).toBeNull()
+  })
+
   it('the status words are the design\'s table', async () => {
     const rows: Summary[] = STATUSES.map((status, i) => ({ id: `r-${i}`, status, at: i }))
     const { adapters } = await setup({}, SAM, { mine: async () => rows })

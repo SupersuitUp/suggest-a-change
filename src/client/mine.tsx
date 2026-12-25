@@ -6,8 +6,9 @@
 // when it gave one. Only this signed-in account's reports are shown; another person's waiting reports
 // on the same phone are not.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { Adapters } from './adapters.ts'
+import type { Adapters, EmptyProps } from './adapters.ts'
 import { SuggestionDetail } from './detail.tsx'
+import { LazySuggestSheet } from './lazy-sheet.tsx'
 import type { Summary } from './reports.ts'
 import { useRuntime, useTick } from './runtime.ts'
 import { moved, onSeen } from './seen.ts'
@@ -23,7 +24,13 @@ export const PAGE_SIZE = 50
 /** Fixed, declined or otherwise closed: these wait behind the one tap. */
 const isClosed = (status: string) => (END as readonly string[]).includes(currentStatus(status))
 
-export function MySuggestions({ adapters, onOpen, pageSize = PAGE_SIZE }: { adapters: Adapters; onOpen?(id: string): void; pageSize?: number }) {
+export function MySuggestions({ adapters, onOpen, pageSize = PAGE_SIZE, onSuggest, where }: {
+  adapters: Adapters; onOpen?(id: string): void; pageSize?: number
+  /** The empty list's one button. With it the app opens the sheet its own way; without it the sheet opens here. */
+  onSuggest?(): void
+  /** Where a suggestion sent from the empty list says it came from. Defaults to this screen, by its title and path. */
+  where?: { screen: string; route: string }
+}) {
   const S = stringsFor(adapters.words)
   const page = Math.max(1, Math.floor(pageSize) || PAGE_SIZE)
   // Which list is drawn, and how many rows of each: a periodic reload keeps both; another account starts over.
@@ -34,6 +41,7 @@ export function MySuggestions({ adapters, onOpen, pageSize = PAGE_SIZE }: { adap
   const tick = useTick(rt)
   const [rows, setRows] = useState<Row[] | null>(null)
   const [open, setOpen] = useState<string | null>(null)
+  const [suggesting, setSuggesting] = useState(false)
   const [bad, setBad] = useState('')
   const [updating, setUpdating] = useState(false)
   // Reports that moved to a telling status since the person last opened them: their rows say New.
@@ -135,12 +143,14 @@ export function MySuggestions({ adapters, onOpen, pageSize = PAGE_SIZE }: { adap
     const n = (r.issue as { number?: unknown } | undefined)?.number
     return m && Number.isInteger(n) && !m.includes(`#${n}`) ? S.withIssue(m, n as number) : m
   }
+  const Empty = adapters.parts?.Empty ?? OwnEmpty
+  const suggest = () => (onSuggest ? onSuggest() : setSuggesting(true))
   return (
     <section className="sac-mine" aria-labelledby="sac-mine-title">
       <h2 id="sac-mine-title" className="sac-title">{S.mineTitle}</h2>
       {bad ? <p role="alert" className="sac-error">{bad}</p> : null}
       {updating ? <p role="status" className="sac-muted" data-updating="">{S.updating}</p> : null}
-      {rows === null ? <p>{S.loading}</p> : rows.length === 0 ? <p>{S.mineEmpty}</p> : list.length === 0 ? <p>{closedView ? S.mineNoneClosed : S.mineNoneOpen}</p> : (
+      {rows === null ? <Waiting said={S.loading} /> : rows.length === 0 ? (bad ? null : <Empty title={S.mineEmptyTitle} line={S.mineEmpty} action={{ label: S.mineEmptyAction, onClick: suggest }} />) : list.length === 0 ? <p>{closedView ? S.mineNoneClosed : S.mineNoneOpen}</p> : (
         <ul className="sac-list">
           {list.slice(0, limit).map((r) => {
             const preview = typeof r.words === 'string' ? r.words : typeof r.title === 'string' ? r.title : ''
@@ -172,7 +182,35 @@ export function MySuggestions({ adapters, onOpen, pageSize = PAGE_SIZE }: { adap
           {closedView ? S.openToggle(openRows.length) : S.closedToggle(closedRows.length)}
         </button>
       ) : null}
+      {suggesting ? (
+        <LazySuggestSheet adapters={adapters} where={where ?? { screen: S.mineTitle, route: typeof location === 'undefined' ? '' : location.pathname }}
+          onClose={() => { setSuggesting(false); void load() }} onMine={() => { setSuggesting(false); void load() }} />
+      ) : null}
       <Toasts />
     </section>
+  )
+}
+
+/** The list before it answers: the shape of three cards, so nothing jumps when they land. The word is for a screen reader. */
+function Waiting({ said }: { said: string }) {
+  return (
+    <div className="sac-wait">
+      <span className="sac-sr" role="status">{said}</span>
+      {[0, 1, 2].map((i) => <span key={i} className="sac-wait-card" aria-hidden="true"><i /><i /><i /></span>)}
+    </div>
+  )
+}
+
+/** The module's own empty state: a mark, a heading, one line and one button. An app's `parts.Empty` replaces it. */
+function OwnEmpty({ title, line, action }: EmptyProps) {
+  return (
+    <div className="sac-empty" data-empty-page="">
+      <span className="sac-empty-mark" aria-hidden="true">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z" /><path d="M9 11h6M9 14.5h3.5" /></svg>
+      </span>
+      <h3 className="sac-empty-title">{title}</h3>
+      <p className="sac-muted">{line}</p>
+      <button type="button" className="sac-button sac-primary" onClick={action.onClick}>{action.label}</button>
+    </div>
   )
 }
