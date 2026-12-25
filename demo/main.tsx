@@ -2,7 +2,8 @@
 // follows the device). Nothing here is real, and nothing leaves the page. Run it: npm run demo
 //   ?look=library&app=terracotta|fern   an app on @supersuit/components: its theme, library.css, the library's parts
 //   ?look=own                           a host with its own tokens and none of the library's styles
-//   &screen=empty|mine|sheet|detail|toast
+//   &screen=empty|mine|sheet|detail|toast   (the button at the top opens the sheet, as an app's menu does)
+import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { appTheme, type AppColors } from '@supersuit/components/theme'
 import type { Adapters } from '../src/client/adapters.ts'
@@ -57,10 +58,13 @@ const adapters: Adapters = {
 const where = { screen: 'Photos', route: '/photos' }
 
 function Page() {
+  const [open, setOpen] = useState(screen === 'sheet')
   return (
     <main style={{ maxWidth: '64rem', margin: '0 auto', padding: '24px 16px 96px' }}>
+      {/* An app opens the sheet from its own menu; this button stands in for it. */}
+      {screen === 'detail' ? null : <p style={{ margin: '0 0 16px' }}><button type="button" className="sac-button" data-demo-open="" onClick={() => setOpen(true)}>Suggest a change</button></p>}
       {screen === 'detail' ? <SuggestionDetail adapters={adapters} id="r1" /> : <MySuggestions adapters={adapters} />}
-      {screen === 'sheet' ? <SuggestSheet adapters={adapters} where={where} onClose={() => {}} /> : null}
+      {open ? <SuggestSheet adapters={adapters} where={where} onClose={() => setOpen(false)} onMine={() => setOpen(false)} /> : null}
       <Toasts />
     </main>
   )

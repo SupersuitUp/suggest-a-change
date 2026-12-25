@@ -195,6 +195,31 @@ describe('the sheet', () => {
       expect(screen.queryByText('Hearing it…')).toBeNull()
     })
 
+    it('a removed note is said to be removed at once, not after the phone has finished forgetting it', async () => {
+      // The cause of a test that failed now and then: "Voice note 1 kept." stayed in the live region until two deletes
+      // on the phone's database had finished, so a slow phone (or a busy machine) still said "kept" about a note that was gone.
+      const { adapters, db } = await setup()
+      let slow = false
+      let release = () => {}
+      const gate = new Promise<void>((r) => { release = r })
+      const store = new Proxy(db, { get(t, k) {
+        if (k === 'del') return async (...a: Parameters<typeof db.del>) => { if (slow) await gate; return t.del(...a) }
+        const v = (t as unknown as Record<PropertyKey, unknown>)[k]
+        return typeof v === 'function' ? (v as (...x: unknown[]) => unknown).bind(t) : v
+      } })
+      await sheet({ ...adapters, phone: { ...adapters.phone, store } })
+      record()
+      const live = () => document.querySelector('[data-sac-live]')!.textContent
+      await waitFor(() => expect(live()).toBe('Voice note 1 kept.'))
+      slow = true
+      fireEvent.click(screen.getByRole('button', { name: 'Remove Voice note 1, 0:04' }))
+      await waitFor(() => expect(screen.queryByText('Voice note 1, 0:04')).toBeNull())
+      // The deletes have not finished, and the words already match what the person sees.
+      expect(live()).toBe('Voice note removed.')
+      await act(async () => { release(); await new Promise((r) => setTimeout(r, 20)) })
+      expect(live()).toBe('Voice note removed.')
+    })
+
     it('a note removed while it is being heard does not come back when the answer arrives', async () => {
       let answer: (t: string | null) => void = () => {}
       const hear = vi.fn((_k: string, _b: Blob, _ms: number) => new Promise<string | null>((res) => { answer = res }))
@@ -640,7 +665,11 @@ describe('the sheet', () => {
     expect(screen.getAllByRole('button', { name: /^Remove p/ })).toHaveLength(6)
     expect(screen.getByRole('alert').textContent).toBe('Up to 6 pictures.')
     fireEvent.click(screen.getByRole('button', { name: 'Remove p1.png' }))
-    await waitFor(() => expect(screen.queryByText(/p1\.png/)).toBeNull())
+    // The picture leaves the list and its control goes; the one place its name is still said is the announcement.
+    await waitFor(() => expect(screen.queryByText('p1.png, 2.0 KB')).toBeNull())
+    expect(screen.queryByRole('button', { name: 'Remove p1.png' })).toBeNull()
+    expect(screen.getAllByRole('button', { name: /^Remove p/ })).toHaveLength(5)
+    expect(document.querySelector('[data-sac-live]')!.textContent).toBe('p1.png removed.')
   })
 
   it('an app may lower the limit but never raise it, and a size error is said in megabytes', async () => {

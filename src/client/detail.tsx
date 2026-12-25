@@ -232,7 +232,10 @@ export function SuggestionDetail({ adapters, id }: { adapters: Adapters; id: str
 
   return (
     <article className="sac-detail" data-report={id}>
+      {/* What the person said leads; where it stands is one quiet line under it. */}
+      {typeof report.words === 'string' && report.words ? <p className="sac-words sac-lead">{report.words}</p> : null}
       <h3 className="sac-status" data-status={status}>{statusWords(status, owner)}</h3>
+      <StatusStrip status={status} owner={owner} label={S.stepLabel} step={stepOf(report)} timeline={timelineOf(report)} />
       <p className="sac-muted">{statusMeaning(status, owner, report.issue)}</p>
       {issue ? <p><a className="sac-issue-link" href={issue.url} target="_blank" rel="noopener noreferrer">{S.issueLink(issue.number)}</a></p> : null}
       {refusal ? (
@@ -243,8 +246,6 @@ export function SuggestionDetail({ adapters, id }: { adapters: Adapters; id: str
       ) : null}
       {updating ? <p role="status" className="sac-muted" data-updating="">{S.updating}</p> : null}
       {offline ? <p role="alert" className="sac-error">{S.offlineShowingSaved}</p> : null}
-      <StatusStrip status={status} owner={owner} label={S.stepLabel} step={stepOf(report)} timeline={timelineOf(report)} />
-      {typeof report.words === 'string' && report.words ? <p className="sac-words">{report.words}</p> : null}
       {Object.entries(answers).filter(([, v]) => v).map(([k, v]) => <p key={k} className="sac-words" data-answer={k}>{v}</p>)}
       {voice.length ? <ul className="sac-list" aria-label={S.voiceNotesLabel}>{voice.map((v, i) => <li key={v.file} className="sac-item">{S.voiceNote(i + 1, lengthWords(v.ms))}</li>)}</ul> : null}
       {media.length ? <ul className="sac-list" aria-label={S.attachmentsLabel}>{media.map((m) => <li key={m.file} className="sac-item">{m.file}, {sizeWords(m.bytes)}</li>)}</ul> : null}
@@ -264,7 +265,7 @@ export function SuggestionDetail({ adapters, id }: { adapters: Adapters; id: str
       {open ? (
         <form className="sac-form" onSubmit={(e) => { e.preventDefault(); void add() }}>
           {rt ? (
-            <Field rt={{ store: rt.store }} id={`append-${id}`} label={S.appendLabel} value={more} onChange={setMore} multiline persist={false}
+            <Field rt={{ store: rt.store }} id={`append-${id}`} label={S.appendLabel} placeholder={S.appendLabel} value={more} onChange={setMore} multiline persist={false}
               startTake={adapters.startTake} maxMs={ceilings.voiceMs} scope={key ?? undefined} labels={labels}
               {...(adapters.appendVoice === false ? {} : { upload: (k: string, b: Blob, ms: number) => keepHeard(k, b, ms) })} />
           ) : null}

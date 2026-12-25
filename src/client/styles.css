@@ -172,3 +172,58 @@
 }
 @keyframes sac-fade { from { opacity: 0; } }
 @keyframes sac-rise { from { opacity: 0; transform: translateY(12px); } }
+
+/* ---------- The sheet, one level deep: no box inside a box. ---------- */
+.sac-form { gap: 24px; }
+.sac-group { border: 0; background: none; padding: 0; gap: 8px; border-radius: 0; }
+/* A floated legend is laid out as a plain block, so it never sits on a border line. */
+.sac-group > legend, .sac-kind > label { float: left; width: 100%; padding: 0; margin: 0; font-size: 0.9375rem; line-height: 1.3; font-weight: 600; color: var(--sac-fg); }
+.sac-kind { flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 8px; }
+.sac-select-box { position: relative; display: block; }
+.sac-select-box::after { content: ""; position: absolute; right: 18px; top: 50%; width: 8px; height: 8px; margin-top: -7px; border: solid var(--sac-muted); border-width: 0 2px 2px 0; transform: rotate(45deg); pointer-events: none; }
+.sac-select { -webkit-appearance: none; appearance: none; display: block; width: 100%; min-height: 48px; padding: 10px 44px 10px 14px; font-size: 16px; }
+.sac-header { align-items: flex-start; margin-bottom: 8px; }
+.sac-header .sac-title { padding-top: 8px; }
+/* Close: a round, quiet x. Its word stays its name and is not drawn. */
+.sac-close { flex: none; position: relative; width: 44px; height: 44px; min-width: 44px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--sac-muted); font-size: 0; box-shadow: none; }
+.sac-close::before, .sac-close::after { content: ""; position: absolute; left: 50%; top: 50%; width: 18px; height: 2px; margin: -1px 0 0 -9px; border-radius: 1px; background: currentColor; }
+.sac-close::before { transform: rotate(45deg); }
+.sac-close::after { transform: rotate(-45deg); }
+.sac-close:focus { outline: none; }
+.sac-close:focus-visible { outline: 3px solid var(--sac-focus); outline-offset: 0; }
+@media (hover: hover) { .sac-close:hover { background: color-mix(in srgb, var(--sac-fg) 7%, transparent); color: var(--sac-fg); } }
+/* Show it: equal quiet buttons side by side, one under the other where two do not fit. */
+.sac-show { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); align-items: stretch; gap: 8px; }
+.sac-show > .sac-button { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 8px 12px; font-size: 0.9375rem; font-weight: 500; line-height: 1.25; text-align: left; }
+.sac-icon { flex: none; color: var(--sac-muted); }
+/* Send: the whole width at the foot, its hint under it. Off, it is a quiet well, never a faded colour. */
+.sac-send { flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 8px; }
+.sac-send > .sac-primary { width: 100%; min-height: 48px; }
+.sac-send > .sac-muted { text-align: center; }
+.sac-primary:disabled { opacity: 1; background: color-mix(in srgb, var(--sac-fg) 7%, var(--sac-bg)); border-color: transparent; color: var(--sac-muted); box-shadow: none; }
+/* The box grows with what is typed, so it has no handle to drag. */
+.sac-voice textarea { resize: none; field-sizing: content; max-height: 40dvh; }
+.sac-record { background: var(--sac-surface); border-color: color-mix(in srgb, var(--sac-border) 80%, transparent); }
+.sac-record:focus { outline: none; }
+.sac-record:focus-visible { outline: 3px solid var(--sac-focus); outline-offset: 2px; }
+.sac-fyi .sac-muted, .sac-fyi { line-height: 1.45; }
+
+/* ---------- One suggestion: the person's words first, then where it stands as one quiet line of steps. ---------- */
+.sac-lead { margin: 0; font-family: var(--sac-font-heading); font-size: 1.375rem; line-height: 1.35; letter-spacing: -0.005em; }
+/* The status is the step line's bold word; its heading is kept for a screen reader and the page's outline. */
+.sac-detail > .sac-status { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+.sac-strip { align-items: center; flex-wrap: wrap; gap: 6px 0; }
+.sac-step { display: flex; align-items: center; gap: 8px; padding: 0; border: 0; border-radius: 0; background: none; min-height: 28px; font-size: 0.9375rem; color: var(--sac-muted); }
+.sac-step::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; box-sizing: border-box; border: 2px solid color-mix(in srgb, var(--sac-fg) 28%, var(--sac-bg)); }
+.sac-step:not(:last-child)::after { content: ""; flex: none; width: 18px; height: 2px; margin: 0 8px 0 0; border-radius: 1px; background: color-mix(in srgb, var(--sac-fg) 16%, var(--sac-bg)); }
+.sac-step[data-state="past"]::before { border-color: var(--sac-fg); background: var(--sac-fg); }
+.sac-step[data-state="past"]::after { background: var(--sac-fg); }
+.sac-step[data-state="now"] { background: none; color: var(--sac-fg); font-weight: 600; }
+.sac-step[data-state="now"]::before { width: 12px; height: 12px; border-color: var(--sac-accent); background: var(--sac-accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--sac-accent) 18%, transparent); }
+.sac-step-detail { display: inline; margin-left: 6px; color: var(--sac-muted); }
+/* On a phone only the step it is on has its word; every step keeps its word for a screen reader. */
+@media (max-width: 639px) {
+  .sac-step:not([data-state="now"]) { gap: 0; }
+  .sac-step:not([data-state="now"])::before { margin-right: 8px; }
+  .sac-step:not([data-state="now"]) > span { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
