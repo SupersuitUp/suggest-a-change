@@ -19,3 +19,5 @@
 }
 /* My suggestions and the detail sit on the page, not on a sheet: their own ground is the page's. */
 .sac-mine, .sac-detail { --sac-bg: var(--background); }
+/* My suggestions, empty, stands in the middle of the page on a desktop, as every empty page in the library does. */
+@media (min-width: 1024px) { .sac-library-empty > .ss-empty { justify-content: center; min-height: min(60vh, 34rem); } }

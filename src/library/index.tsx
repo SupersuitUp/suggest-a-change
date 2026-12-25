@@ -8,5 +8,6 @@ import '@supersuit/components/empty-state/styles.css'
 import type { Parts } from '../client/adapters.ts'
 
 export const libraryParts: Parts = {
-  Empty: ({ title, line, action }) => <EmptyState title={title} line={line} action={action} />,
+  // `data-empty-page` tells the library's app shell that this page holds nothing else, so it stands in the window's middle.
+  Empty: ({ title, line, action }) => <div className="sac-library-empty" data-empty-page=""><EmptyState title={title} line={line} action={action} /></div>,
 }

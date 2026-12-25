@@ -27,6 +27,8 @@ describe('an app on the component library', () => {
     const empty = (await screen.findByText('Nothing sent yet')).closest('.ss-empty') as HTMLElement
     expect(empty).toBeTruthy()
     expect(document.querySelector('.sac-empty')).toBeNull()
+    // The shell gives a page with this mark the whole window, and the library's empty state stands in its middle.
+    expect(empty.parentElement?.hasAttribute('data-empty-page')).toBe(true)
     expect(within(empty).getByText('You have not sent a suggestion yet.')).toBeTruthy()
     expect(within(empty).getAllByRole('button')).toHaveLength(1)
     fireEvent.click(within(empty).getByRole('button', { name: 'Suggest a change' }))
