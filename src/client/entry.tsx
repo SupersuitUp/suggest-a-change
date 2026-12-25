@@ -7,7 +7,7 @@ import { currentStatus } from '../contract.mjs'
 import type { Adapters } from './adapters.ts'
 import { useRuntime, type Runtime } from './runtime.ts'
 import { firstToastThisOpen, fresh, moved, onSeen } from './seen.ts'
-import { SuggestSheet } from './sheet.tsx'
+import { SuggestSheet, useSheetWhenQuiet } from './sheet-door.tsx'
 import { toast, Toasts } from './toast.tsx'
 import { useClearOnSignOut } from './view-cache.ts'
 import { statusWords, stringsFor } from './words.ts'
@@ -28,6 +28,7 @@ function useNews(adapters: Adapters, rt: Runtime | null): { moved: number; toast
   const S = stringsFor(adapters.words)
   const [news, setNews] = useState(0)
   const [toasted, setToasted] = useState(false)
+  useSheetWhenQuiet()
   useEffect(() => {
     setNews(0)
     if (!rt) return

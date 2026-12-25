@@ -19,6 +19,8 @@ export interface Strings {
   signedOut: string
   signedOutMine: string
   sheetTitle: string
+  /** Said when the sheet's own code could not be fetched (no connection on its first opening). */
+  cannotOpen: string
   close: string
   kindLegend: string
   kindChange: string
@@ -160,6 +162,7 @@ export const DEFAULT_STRINGS: Strings = {
   reportProblem: 'Report a problem',
   signedOut: 'Sign in to suggest a change.',
   signedOutMine: 'Sign in to see your suggestions.',
+  cannotOpen: 'This did not load. Check your connection, then try again.',
   sheetTitle: 'Suggest a change',
   close: 'Close',
   kindLegend: 'What kind?',

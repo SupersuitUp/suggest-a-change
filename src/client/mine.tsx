@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Adapters, EmptyProps } from './adapters.ts'
 import { SuggestionDetail } from './detail.tsx'
-import { SuggestSheet } from './sheet.tsx'
+import { SuggestSheet } from './sheet-door.tsx'
 import type { Summary } from './reports.ts'
 import { useRuntime, useTick } from './runtime.ts'
 import { moved, onSeen } from './seen.ts'
