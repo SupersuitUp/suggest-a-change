@@ -150,7 +150,7 @@ export function MySuggestions({ adapters, onOpen, pageSize = PAGE_SIZE, onSugges
       <h2 id="sac-mine-title" className="sac-title">{S.mineTitle}</h2>
       {bad ? <p role="alert" className="sac-error">{bad}</p> : null}
       {updating ? <p role="status" className="sac-muted" data-updating="">{S.updating}</p> : null}
-      {rows === null ? <p>{S.loading}</p> : rows.length === 0 ? (bad ? null : <Empty title={S.mineEmptyTitle} line={S.mineEmpty} action={{ label: S.mineEmptyAction, onClick: suggest }} />) : list.length === 0 ? <p>{closedView ? S.mineNoneClosed : S.mineNoneOpen}</p> : (
+      {rows === null ? <Waiting said={S.loading} /> : rows.length === 0 ? (bad ? null : <Empty title={S.mineEmptyTitle} line={S.mineEmpty} action={{ label: S.mineEmptyAction, onClick: suggest }} />) : list.length === 0 ? <p>{closedView ? S.mineNoneClosed : S.mineNoneOpen}</p> : (
         <ul className="sac-list">
           {list.slice(0, limit).map((r) => {
             const preview = typeof r.words === 'string' ? r.words : typeof r.title === 'string' ? r.title : ''
@@ -188,6 +188,16 @@ export function MySuggestions({ adapters, onOpen, pageSize = PAGE_SIZE, onSugges
       ) : null}
       <Toasts />
     </section>
+  )
+}
+
+/** The list before it answers: the shape of three cards, so nothing jumps when they land. The word is for a screen reader. */
+function Waiting({ said }: { said: string }) {
+  return (
+    <div className="sac-wait">
+      <span className="sac-sr" role="status">{said}</span>
+      {[0, 1, 2].map((i) => <span key={i} className="sac-wait-card" aria-hidden="true"><i /><i /><i /></span>)}
+    </div>
   )
 }
 
