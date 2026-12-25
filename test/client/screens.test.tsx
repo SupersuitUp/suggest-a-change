@@ -907,6 +907,20 @@ describe('the sheet, fetched after the first paint', () => {
     }
   })
 
+  it('nothing the light door names brings the sheet, by any chain of imports', async () => {
+    const { readFileSync } = await import('node:fs')
+    const { dirname, join, normalize } = await import('node:path')
+    const seen = new Set<string>(), queue = ['src/client/light.ts']
+    while (queue.length) {
+      const f = queue.pop()!
+      if (seen.has(f)) continue
+      seen.add(f)
+      for (const m of readFileSync(f, 'utf8').matchAll(/^(?:import|export)\s+(?!type\b)[^;]*?from '(\.[^']+)'/gm)) queue.push(normalize(join(dirname(f), m[1])))
+    }
+    expect(seen.size).toBeGreaterThan(10)
+    for (const f of ['sheet.tsx', 'mine.tsx', 'detail.tsx', 'default-field.tsx']) expect([...seen]).not.toContain(`src/client/${f}`)
+  })
+
   it('an entry on screen fetches it before anyone taps', async () => {
     const { adapters } = await setup()
     let asked = 0

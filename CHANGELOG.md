@@ -4,6 +4,7 @@
 
 - **The sheet can stay out of an app's first load.** `<LazySuggestSheet>` takes the same props as `<SuggestSheet>` and fetches it after the first paint: every entry, `<SuggestNews>`, `useSuggestNews` and `<ReportProblem>` asks for it once the browser is idle, never on the tap. `<ReportProblem>` uses it, so importing the entry no longer brings the sheet. `usePreloadSheet` and `loadSheet` are exported for a host that draws its own entry.
 - **A sheet that cannot be fetched still leaves a way to report.** A plain box takes the words, the screen and the app's version, and queues them in the outbox like any report. It never touches the saved draft. Try again fetches the whole sheet and brings the typed words along. New words: `plainWhy`, `plainKept`, `plainNotKept`.
+- **`@supersuit/suggest-a-change/client/light`** is the same module without the sheet, My suggestions, the detail view, the receipt and the built-in field. Import from it in anything the first screen loads: a build that keeps every module a door names would otherwise still carry the sheet.
 - The package says which files have side effects (the stylesheet only), so a bundler can leave out what an app does not use.
 
 ## 0.7.0 (2026-12-24)
