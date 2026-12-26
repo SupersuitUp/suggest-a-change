@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.1 (2026-12-26)
+
+- **A suggestion the relay refuses for what it holds (422) is held for the owner, with the kind of thing found, and is not sent again.** It stayed "received" and was sent on every later pass, with no end and no word to anybody. A follow-up refused the same way no longer stops the ones behind it. A relay that is down or slow is still tried again. The log says the kind, never the words.
+
 ## 0.9.0 (2026-12-25)
 
 The screens look finished by day and by night, and an app on `@supersuit/components` gets the library's theme and parts. A host with its own tokens and no library changes nothing.

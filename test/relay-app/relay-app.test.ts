@@ -157,6 +157,29 @@ describe('a suggestion becomes an issue with no Mac', () => {
     expect(await relayPass(deps())).toEqual({})
   })
 
+  it('holds a report the relay will never take (422), with the kind of thing it found, and never sends it again', async () => {
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await send(ID1, 'the key is EXAMPLE')
+    filer.file.mockRejectedValue(new GitHubError('the suggestion relay answered 422 to file', 422, { error: 'a credential was found', kinds: ['credential'] }))
+    expect(await relayPass(deps())).toEqual({ [ID1]: 'held' })
+    expect((await mem.store.get(ID1))!.timeline.at(-1)).toMatchObject({ status: 'held', flags: ['credential'] })
+    expect(String(said.mock.calls[0])).toMatch(/credential/)
+    expect(String(said.mock.calls[0])).not.toContain('EXAMPLE')
+    mem.advance(11 * 60_000)
+    expect(await relayPass(deps())).toEqual({})
+    expect(filer.file).toHaveBeenCalledTimes(1)
+    said.mockRestore()
+  })
+
+  it('holds a 422 that names no kind as refused', async () => {
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await send(ID1)
+    filer.file.mockRejectedValueOnce(new GitHubError('the suggestion relay answered 422 to file', 422, { error: 'the file is not a picture' }))
+    expect(await relayPass(deps())).toEqual({ [ID1]: 'held' })
+    expect((await mem.store.get(ID1))!.timeline.at(-1)!.flags).toEqual(['refused'])
+    said.mockRestore()
+  })
+
   it('leaves a report waiting when the relay fails, and tries it again once the lease runs out', async () => {
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
     await send(ID1)

@@ -246,9 +246,26 @@ async function moved(d: RelayAppDeps, r: StoredReport, status: string, extra: { 
   } as SubmitterNews)
 }
 
+/** Why the relay stopped a report for good, in kinds and never in words, or null for an error a later pass may get past.
+ *  A 422 is about the content (a credential, a file it does not take), so the same report gets the same answer each time. */
+function stopped(err: unknown): string[] | null {
+  if (!(err instanceof GitHubError)) return null
+  const body = err.body as { held?: unknown; hits?: { kind?: string }[]; kinds?: unknown } | null
+  if (err.status === 409 && body?.held) return [...new Set((body.hits ?? []).map((h) => String(h.kind ?? 'private')))]
+  if (err.status !== 422) return null
+  const kinds = Array.isArray(body?.kinds) ? body.kinds.filter((k): k is string => typeof k === 'string') : []
+  return kinds.length ? [...new Set(kinds)] : ['refused']
+}
+
 async function sendUps(d: RelayAppDeps, r: StoredReport, issue: { repo: string; number: number }, list: Up[], sent: string[]) {
   for (const u of list) {
-    await d.filerFor(r.id).followUp({ repo: issue.repo, number: issue.number, reportId: r.id, words: u.words ?? '', files: await readFiles(d, r, (u.voice ?? []).map((v) => v.file)) })
+    const files = await readFiles(d, r, (u.voice ?? []).map((v) => v.file))
+    try { await d.filerFor(r.id).followUp({ repo: issue.repo, number: issue.number, reportId: r.id, words: u.words ?? '', files }) } catch (err) {
+      const flags = stopped(err)
+      if (!flags) throw err
+      // It stays in the app with its report. Counted as dealt with, or it would stop every later follow-up behind it.
+      console.error(`a follow-up of suggestion ${r.id} stays in the app: the relay will never take it as it is (${flags.join(', ')})`)
+    }
     sent = [...sent, u.followId]
     await d.ledger.setRecord(r.id, { sent })
   }
@@ -274,10 +291,12 @@ async function one(d: RelayAppDeps, r: StoredReport): Promise<string> {
         files: await readFiles(d, r, [...media(r).map((m) => m.file), ...voice(r).map((v) => v.file)]),
       })
     } catch (err) {
-      // The relay's privacy catch found a name, an address or a secret: it is held, and nothing went to GitHub.
-      if (err instanceof GitHubError && err.status === 409 && (err.body as { held?: unknown } | null)?.held) {
-        const hits = ((err.body as { hits?: { kind?: string }[] }).hits ?? []).map((h) => String(h.kind ?? 'private'))
-        if (await d.store.setStatus(r.id, { status: 'held', by: FLOW.held.actor, at: iso(now()), flags: [...new Set(hits)] }, lastStatus(r)))
+      // The relay's privacy catch found a name, an address or a secret (409), or the relay refuses what the report holds
+      // (422): it is held for the owner, and nothing went to GitHub.
+      const flags = stopped(err)
+      if (flags) {
+        if ((err as GitHubError).status === 422) console.error(`suggestion ${r.id} is held: the relay will never take it as it is (${flags.join(', ')})`)
+        if (await d.store.setStatus(r.id, { status: 'held', by: FLOW.held.actor, at: iso(now()), flags }, lastStatus(r)))
           return settle('held')
         return 'moved elsewhere'
       }
